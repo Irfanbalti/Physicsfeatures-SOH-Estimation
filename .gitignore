@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Data, caches, results and trained artifacts
+data/ev_cache/
+data/*.npz
+outputs/
+*.pkl
+*.pkl.tmp
+*.pt
+*.pth
+*.ckpt
+
+# Credentials and local configuration
+.env
+*.pem
+*.key
+config.sh
+
+# Editors and temporary files
+.DS_Store
+.vscode/
+.idea/
+*.tmp
+*.log
