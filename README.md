@@ -4,15 +4,11 @@ Reproduction source for **“From laboratory cells to electric vehicle battery p
 
 The repository consolidates the supplied PGT-Net/PP training code, controlled experiments, restricted-supervision analyses, operating-condition analysis, and separate-panel paper figures. It does not contain altered predictions, embedded paper metrics, trained weights, or raw datasets.
 
-## Important reproduction limits
+## Source recovery status
 
-The supplied notebook is not a complete raw-data-to-paper archive. The following items are **not present** and have not been invented:
+The raw EVBattery cache builder, the exact Tongji NPZ serialization loop, and the final separate-panel Fig. B generator were recovered from executed IPython history and are included. Personal paths, historical automatic execution, diagnostic-only blocks, and file-deletion statements were removed. The numerical preprocessing and plotting functions were not replaced with newly inferred methodology.
 
-1. Conversion of the raw He et al. EVBattery records into `ds1_X.npy`, `ds1_meta.csv`, `ds2_X.npy`, and `ds2_meta.csv`.
-2. The original command used to serialize the Tongji NCM files into `tju_snippets.npz`. The original `build_tju` and `concat_lab` functions are retained in `src/pgt_net.py`.
-3. The final separate-panel generator for `figB_token_construction_[a-d].png`. An older combined-image implementation exists in the notebook but does not match the paper's separate-panel format and is intentionally excluded.
-
-All other available paper-related components are exposed through the commands below. See [EXPERIMENTS.md](EXPERIMENTS.md) for the artifact-to-command map.
+All available paper-related components are exposed through the commands below. See [EXPERIMENTS.md](EXPERIMENTS.md) for the artifact-to-command map. Raw records, generated caches, result states, and trained models remain external local files.
 
 ## Repository layout
 
@@ -24,6 +20,7 @@ All other available paper-related components are exposed through the commands be
 ├── data/README.md
 ├── EXPERIMENTS.md
 └── src/
+    ├── prepare_data.py            # Recovered raw EVBattery and Tongji cache generation
     ├── pgt_net.py                 # Cached-data pipeline, PGT-Net/PP, training, evaluation
     ├── literature_baselines.py    # Recovered GCNN/GPR training and evaluation
     ├── input_ablation.py          # Waveform/physics/pack token-group ablation
@@ -74,6 +71,17 @@ export FIG_DIR=/path/to/results/figs_paper
 ```
 
 The cache schema is documented in [data/README.md](data/README.md). Result `.pkl` files must remain local and are excluded by `.gitignore`.
+
+## Recovered raw-data preparation
+
+After downloading and extracting the public datasets, generate the original local caches:
+
+```bash
+RAW_EV_DIR=/path/to/Tsinghua_EV_Datasets EV_DIR=/path/to/ev_cache python run_experiments.py prepare-field-cache
+TJU_DIR=/path/to/TJU_datasets LAB_NPZ=/path/to/tju_snippets.npz python run_experiments.py prepare-lab-cache
+```
+
+The recovered field command processes datasets 1, 2, and 3 with `stride=1`; the paper experiments use datasets 1 and 2. Keep `CACHE_STRIDE=1` for exact full-cache reproduction. `RAW_DATASETS` and `CACHE_WORKERS` are optional execution controls. The laboratory loop processes all three Tongji subsets with six snippets per cycle and writes a compressed NPZ; model loaders select the NCM domain used in the paper.
 
 ## Quick syntax/model check
 
@@ -149,6 +157,7 @@ python run_experiments.py analyze-history
 After the required result states exist:
 
 ```bash
+python run_experiments.py fig-tokens
 python run_experiments.py fig-distributions
 python run_experiments.py fig-schematics
 python run_experiments.py fig-motivation

@@ -10,10 +10,16 @@ import argparse
 import os
 from pathlib import Path
 import runpy
+import sys
 
 ROOT = Path(__file__).resolve().parent
 SRC = ROOT / "src"
+sys.path.insert(0, str(SRC))
 
+DATA_PREPARATION_JOBS = {
+    "prepare-field-cache": "Recovered raw EVBattery-to-NPY/CSV cache conversion",
+    "prepare-lab-cache": "Recovered Tongji snippet construction and compressed NPZ serialization",
+}
 TRAINING_JOBS = {
     "main": "Original PGT-Net/PP benchmark and mean predictor",
     "literature-baselines": "Recovered GCNN field/pretrain and final fast-GPR experiments",
@@ -40,6 +46,7 @@ ANALYSIS_JOBS = {
     "analyze-history": "Write verified selected-vehicle coverage fields",
 }
 FIGURE_JOBS = {
+    "fig-tokens": "Recovered figB_token_construction separate panels",
     "fig-distributions": "figC_distributions and figD_physics_features",
     "fig-schematics": "Pipeline, architecture, and batch schematics",
     "fig-motivation": "fig1_data_motivation",
@@ -73,12 +80,13 @@ def load_figures(namespace: dict) -> None:
 
 
 def main() -> None:
-    choices = [*TRAINING_JOBS, *ANALYSIS_JOBS, *FIGURE_JOBS, "figures", "analyze-all", "list-jobs"]
+    choices = [*DATA_PREPARATION_JOBS, *TRAINING_JOBS, *ANALYSIS_JOBS, *FIGURE_JOBS,
+               "figures", "analyze-all", "list-jobs"]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job", choices=choices)
     args = parser.parse_args()
     if args.job == "list-jobs":
-        for group in (TRAINING_JOBS, ANALYSIS_JOBS, FIGURE_JOBS):
+        for group in (DATA_PREPARATION_JOBS, TRAINING_JOBS, ANALYSIS_JOBS, FIGURE_JOBS):
             for name, description in group.items():
                 print(f"{name:26s} {description}")
         return
@@ -103,7 +111,17 @@ def main() -> None:
     ns = load_namespace()
     job = args.job
 
-    if job == "main":
+    if job in DATA_PREPARATION_JOBS:
+        # A real module import keeps the multiprocessing reader pickleable.
+        from prepare_data import (
+            prepare_field_cache_from_environment,
+            prepare_laboratory_cache_from_environment,
+        )
+        if job == "prepare-field-cache":
+            prepare_field_cache_from_environment()
+        else:
+            prepare_laboratory_cache_from_environment(ns["build_tju"], ns["concat_lab"])
+    elif job == "main":
         ns["main_ev"]()
     elif job == "report":
         ns["report_ev"]()
@@ -158,6 +176,7 @@ def main() -> None:
     else:
         load_figures(ns)
         figure_functions = {
+            "fig-tokens": ["make_token_construction_figure"],
             "fig-distributions": ["make_distribution_and_physics_figures"],
             "fig-schematics": ["make_schematics"],
             "fig-motivation": ["make_data_motivation_figure"],
