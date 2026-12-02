@@ -1,31 +1,31 @@
-"""PGT-Net and PP data pipeline, models, training and evaluation.
+"""physics-guided transformer and PP data pipeline, models, training and evaluation.
 
 Consolidated from the supplied experiment source. This module intentionally
 contains definitions only; use run_experiments.py to start a run.
 """
 
 import os
-# ---- settings of this run: ONLY split 100, both datasets, without and with mileage; NEW arms = PGT-PINN (pp = tokens + PINN-style time Transformer + physics loss,
+# ---- settings of this run: ONLY split 100, both datasets, without and with mileage; NEW arms = physics-regularized transformer (pp = tokens + PINN-style time Transformer + physics loss,
 #      ppn = the same without the physics loss, pp_pt = pp with lab-pretraining).  RUN THIS ONLY AFTER STAGE 3 HAS FINISHED (it writes into the same result files). ----
-# ===== EVPGT.py : PGT-Net on the two EV datasets ds1 and ds2 (see section 7 at the end of this file). Base = REVISION_BENEFIT.py (all earlier code is kept, only section 7 is new). =====
+# ===== ev_transformer.py : physics-guided transformer on the two EV datasets ds1 and ds2 (see section 7 at the end of this file). Base = REVISION_BENEFIT.py (all earlier code is kept, only section 7 is new). =====
 # ===== bench_all.py = final_all.py + transfer_bench.py : paste this WHOLE file into ONE cell and run it once (prints nothing). Then run_bench(...) =====
 # =====================================================================================
 # final_all.py  --  paste this WHOLE file into ONE cell and run it once (prints nothing).
-# = data pipeline, slope features, PGT-Net, LSTM / CNN / Transformer baselines          (pgt_clean.py part)
+# = data pipeline, slope features, physics-guided transformer, LSTM / CNN / Transformer baselines          (transformer_clean.py part)
 # + multi-source chemistry-aware transfer experiments (run_transfer, run_transfer_budget)  (transfer_chem.py part)
 # + run_history   : session / vehicle-history evaluation, ALL data, NO mileage            (history_net.py part)
-# + run_final     : THE experiment of the objective: baselines vs PGT-Net, with and without lab transfer, several label budgets
+# + run_final     : THE experiment of the objective: baselines vs physics-guided transformer, with and without lab transfer, several label budgets
 #                   full_seeds=3 repeats the 100 % budget with 3 seeds;  use_mileage=True adds mileage as an input to ALL models
 #                   and a "linear (mileage only)" reference
 # =====================================================================================
 # =====================================================================================
 # chem_transfer_all.py  --  paste this WHOLE file into ONE cell and run it once (prints nothing).
-# = pgt_clean.py (data pipeline, slope features, PGT-Net, LSTM/CNN/Transformer baselines, benchmarks)
+# = transformer_clean.py (data pipeline, slope features, physics-guided transformer, LSTM/CNN/Transformer baselines, benchmarks)
 #   + transfer_chem.py (multi-source, chemistry-aware lab-to-field transfer: run_transfer = all labels, run_transfer_budget = few labels)
 # =====================================================================================
 # =====================================================================================
-# pgt_clean.py  --  paste this WHOLE file into ONE notebook cell and run it once (prints nothing).
-# PGT-Net: Physics-Guided multi-modal Transfer Transformer, benchmarked against LSTM / CNN / Transformer on ALL the data,
+# transformer_clean.py  --  paste this WHOLE file into ONE notebook cell and run it once (prints nothing).
+# physics-guided transformer: Physics-Guided multi-modal Transfer Transformer, benchmarked against LSTM / CNN / Transformer on ALL the data,
 # including the transfer-learning checks (no rho token / lab pre-training of the weights).
 # =====================================================================================
 
@@ -613,7 +613,7 @@ def pretrain(Xp, Xl=None, epochs=5, bs_f=32, bs_l=16, lr=1e-3, tau=0.1, ratio=0.
         print(f"  pre-training {tag} epoch {ep}/{epochs}: loss {tot[0]:.3f}  recon {tot[1]:.4f}  contrastive {tot[2]:.3f}  ({time.time()-t0:.0f}s)", flush=True)
     return copy.deepcopy(model.lstm.state_dict())
 
-# ---------- part 4: PGT-Net and benchmarks ----------
+# ---------- part 4: physics-guided transformer and benchmarks ----------
 SHARED = ["v_mean", "beta_n", "b1_n", "b2_n", "rho"]          # exist in lab AND field
 Y_MU, Y_SD = 0.90, 0.08                                        # fixed scaling of the SOH fraction (lab and field alike)
 
@@ -621,7 +621,7 @@ Y_MU, Y_SD = 0.90, 0.08                                        # fixed scaling o
 # ----------------------------------------------------------------------------------------------
 # the network
 # ----------------------------------------------------------------------------------------------
-class PGTNet(nn.Module):
+class PhysicsGuidedTransformer(nn.Module):
     def __init__(self, n_ch=7, n_shared=5, n_pack=8, d=64, heads=4, layers=2):
         super().__init__()
         self.lstm = nn.LSTM(1, 16, num_layers=1, batch_first=True, bidirectional=True)      # same shape as the SSL encoder
@@ -647,7 +647,7 @@ class PGTNet(nn.Module):
         return o[:, 0], o[:, 1].clamp(-6.0, 3.0)                                              # mean, log-variance
 
 
-# ablation switches (all True = the full PGT-Net). Used only by the ablation cell; masks tokens at forward time, so training AND prediction see the same input.
+# ablation switches (all True = the full physics-guided transformer). Used only by the ablation cell; masks tokens at forward time, so training AND prediction see the same input.
 ABL = dict(phys=True, pack=True, chan=True, rho=True, nll=True)
 
 
@@ -698,7 +698,7 @@ def _fwd(m, d, idx):
     return m(d["seq"][idx], d["f_sh"][idx], d["f_pk"][idx], ch, m_sh, m_pk)
 
 
-def predict_pgt(m, d, bs=1024):
+def predict_transformer(m, d, bs=1024):
     """Returns (mean, sigma) in SOH-fraction units."""
     m.eval(); mus, sig = [], []
     n = len(d["y"])
@@ -709,7 +709,7 @@ def predict_pgt(m, d, bs=1024):
     return np.concatenate(mus).astype(np.float64) * Y_SD + Y_MU, np.concatenate(sig).astype(np.float64) * Y_SD
 
 
-def fit_pgt(model, tr, va, groups, epochs=40, bs=128, patience=8, seed=0, wd=1e-4):
+def fit_transformer(model, tr, va, groups, epochs=40, bs=128, patience=8, seed=0, wd=1e-4):
     g = torch.Generator().manual_seed(seed)
     opt = torch.optim.Adam(groups, weight_decay=wd)
     sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, factor=0.5, patience=3)
@@ -723,7 +723,7 @@ def fit_pgt(model, tr, va, groups, epochs=40, bs=128, patience=8, seed=0, wd=1e-
             loss = _nll(mu, lv, tr["y"][b])
             opt.zero_grad(); loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0); opt.step()
-        mu_v, _ = predict_pgt(model, va)
+        mu_v, _ = predict_transformer(model, va)
         v = float(np.sqrt(np.mean((mu_v - (va["y"].cpu().numpy() * Y_SD + Y_MU)) ** 2)))
         sched.step(v)
         if v < best - 1e-6:
@@ -739,13 +739,13 @@ def fit_pgt(model, tr, va, groups, epochs=40, bs=128, patience=8, seed=0, wd=1e-
 # ----------------------------------------------------------------------------------------------
 # experiment
 # ----------------------------------------------------------------------------------------------
-def run_pgt(X, meta, lab, budgets=(3, 10, 20), n_subsets=5, n_ft=60, n_val=10, n_pre=40000, n_lab=60000,
+def run_transformer(X, meta, lab, budgets=(3, 10, 20), n_subsets=5, n_ft=60, n_val=10, n_pre=40000, n_lab=60000,
             ssl_epochs=5, lab_epochs=6, include_lab=False):
     """
-    PGT scratch | PGT + SSL (main model) | ablations of the main model:
-      PGT + SSL (no rho)            - the lab-reference token rho is hidden        -> what does the lab reference give?
-      PGT + SSL (no physics tokens) - all slope / voltage-level tokens are hidden  -> what do the physics tokens give?
-    [| PGT + SSL + lab-supervised pre-training, only if include_lab=True; it did not help in the first full run].
+    Proposed method scratch | Proposed method + SSL (main model) | ablations of the main model:
+      Proposed method + SSL (no rho)            - the lab-reference token rho is hidden        -> what does the lab reference give?
+      Proposed method + SSL (no physics tokens) - all slope / voltage-level tokens are hidden  -> what do the physics tokens give?
+    [| Proposed method + SSL + lab-supervised pre-training, only if include_lab=True; it did not help in the first full run].
     """
     sp = make_splits(meta, seed=0, n_ft=n_ft, n_val=n_val)
     q = ref_capacity(meta, labeled_train_cars(meta, sp))
@@ -816,18 +816,18 @@ def run_pgt(X, meta, lab, budgets=(3, 10, 20), n_subsets=5, n_ft=60, n_val=10, n
         D_l_tr = _to_t({k: v[trm] for k, v in lab_in.items()})
         D_l_va = _to_t({k: v[vam] for k, v in lab_in.items()})
         torch.manual_seed(0)
-        lab_model = PGTNet().to(dev)
+        lab_model = PhysicsGuidedTransformer().to(dev)
         lab_model.lstm.load_state_dict(sd_both)
-        best = fit_pgt(lab_model, D_l_tr, D_l_va, [{"params": lab_model.parameters(), "lr": 1e-3}],
+        best = fit_transformer(lab_model, D_l_tr, D_l_va, [{"params": lab_model.parameters(), "lr": 1e-3}],
                        epochs=lab_epochs, bs=256, patience=4)
         print(f"stage B (lab supervised pre-training): lab validation RMSE {100 * best:.2f} % SOH")
         lab_sd = copy.deepcopy(lab_model.state_dict())
 
     # ---- stage C: fine-tuning on a few labeled field vehicles ----
-    variants = [("PGT scratch", None, None, None), ("PGT + SSL", sd_field, None, None),
-                ("PGT + SSL (no rho)", sd_field, None, "rho"), ("PGT + SSL (no physics tokens)", sd_field, None, "phys")]
+    variants = [("Proposed method scratch", None, None, None), ("Proposed method + SSL", sd_field, None, None),
+                ("Proposed method + SSL (no rho)", sd_field, None, "rho"), ("Proposed method + SSL (no physics tokens)", sd_field, None, "phys")]
     if include_lab:
-        variants.append(("PGT + SSL + lab", None, lab_sd, None))
+        variants.append(("Proposed method + SSL + lab", None, lab_sd, None))
     names = ["mean predictor"] + [v[0] for v in variants]
     pct = lambda P, m=None: 100.0 * float(np.sqrt(np.mean(((P - yt) if m is None else (P - yt)[m]) ** 2)))
     results = {}
@@ -843,7 +843,7 @@ def run_pgt(X, meta, lab, budgets=(3, 10, 20), n_subsets=5, n_ft=60, n_val=10, n
             preds = {"mean predictor": np.full_like(yt, yp[m].mean())}
             for name, init, pre, ab in variants:
                 torch.manual_seed(s)
-                mdl = PGTNet().to(dev)
+                mdl = PhysicsGuidedTransformer().to(dev)
                 if pre is not None:
                     mdl.load_state_dict(pre)
                     new = [mdl.w_pk, mdl.b_pk]
@@ -854,12 +854,12 @@ def run_pgt(X, meta, lab, budgets=(3, 10, 20), n_subsets=5, n_ft=60, n_val=10, n
                         mdl.lstm.load_state_dict(init)
                     groups = [{"params": mdl.parameters(), "lr": 1e-3}]
                 d_tr, d_va, d_te = (tr, D_v, D_t) if ab is None else (tr_ab[ab], D_v_ab[ab], D_t_ab[ab])
-                fit_pgt(mdl, d_tr, d_va, groups, seed=s)
-                mu_t, sg_t = predict_pgt(mdl, d_te)
+                fit_transformer(mdl, d_tr, d_va, groups, seed=s)
+                mu_t, sg_t = predict_transformer(mdl, d_te)
                 preds[name] = mu_t
-                if name == "PGT + SSL":                                                     # uncertainty of the main model
+                if name == "Proposed method + SSL":                                                     # uncertainty of the main model
                     COV.append(float((np.abs(yt - mu_t) <= 1.645 * sg_t)[ib_t].mean())); SIG.append(float(sg_t[ib_t].mean() * 100))
-                    mu_v, sg_v = predict_pgt(mdl, D_v)                                      # split-conformal scaling on the val vehicles
+                    mu_v, sg_v = predict_transformer(mdl, D_v)                                      # split-conformal scaling on the val vehicles
                     z = np.abs((D_v["y"].cpu().numpy() * Y_SD + Y_MU) - mu_v) / np.maximum(sg_v, 1e-6)
                     c = float(np.quantile(z, 0.90))
                     COV_CAL.append(float((np.abs(yt - mu_t) <= c * sg_t)[ib_t].mean()))
@@ -873,13 +873,13 @@ def run_pgt(X, meta, lab, budgets=(3, 10, 20), n_subsets=5, n_ft=60, n_val=10, n
         print(f"   {'':22s}" + "".join(f"{n:>30s}" for n in names))
         print(f"   {'all test snippets':22s}" + "".join(f"{np.mean(R_all[n]):30.3f}" for n in names))
         print(f"   {'inside 3.75-4.10 V':22s}" + "".join(f"{np.mean(R_in[n]):30.3f}" for n in names))
-        print(f"   uncertainty of PGT + SSL (inside the band): mean sigma {np.mean(SIG):.2f} % SOH | raw 90 % interval covers "
+        print(f"   uncertainty of Proposed method + SSL (inside the band): mean sigma {np.mean(SIG):.2f} % SOH | raw 90 % interval covers "
               f"{100 * np.mean(COV):.0f} % | after conformal calibration {100 * np.mean(COV_CAL):.0f} % (ideal 90 %), "
               f"mean interval width {np.mean(WID):.1f} SOH points", flush=True)
-        pairs = [("mean predictor", "PGT + SSL"), ("PGT scratch", "PGT + SSL"), ("PGT + SSL (no rho)", "PGT + SSL"),
-                 ("PGT + SSL (no physics tokens)", "PGT + SSL")]
+        pairs = [("mean predictor", "Proposed method + SSL"), ("Proposed method scratch", "Proposed method + SSL"), ("Proposed method + SSL (no rho)", "Proposed method + SSL"),
+                 ("Proposed method + SSL (no physics tokens)", "Proposed method + SSL")]
         if include_lab:
-            pairs.append(("PGT + SSL", "PGT + SSL + lab"))
+            pairs.append(("Proposed method + SSL", "Proposed method + SSL + lab"))
         for a_, b_ in pairs:
             wins = sum(y < x for x, y in zip(R_in[a_], R_in[b_]))
             gain = 100 * (np.mean(R_in[a_]) - np.mean(R_in[b_])) / np.mean(R_in[a_])
@@ -928,7 +928,7 @@ BASE_PHYS = False
 
 
 def _sc(d, idx):
-    """scalar input of the baselines: pack features (+ physics features when BASE_PHYS). Absent values are 0 (as for PGT-Net, which masks them)."""
+    """scalar input of the baselines: pack features (+ physics features when BASE_PHYS). Absent values are 0 (as for physics-guided transformer, which masks them)."""
     s_ = d["f_pk"][idx]
     return torch.cat([s_, d["f_sh"][idx]], dim=-1) if BASE_PHYS else s_
 
@@ -974,7 +974,7 @@ LIT_NOTE = ("   literature for orientation (different splits / protocols, NOT th
 
 def run_benchmark(X, meta, lab, use_mileage=False, budgets=(10, 60), n_subsets=3, n_ft=60, n_val=10, n_pre=40000, ssl_epochs=5):
     """
-    Same inputs, same vehicle-disjoint split, same metrics for: LSTM | CNN | Transformer | PGT scratch | PGT + SSL.
+    Same inputs, same vehicle-disjoint split, same metrics for: LSTM | CNN | Transformer | Proposed method scratch | Proposed method + SSL.
     use_mileage=True adds the accumulated mileage as one more pack feature for ALL models.
     Headline numbers = ALL test snippets (as in the literature); the 3.75-4.10 V columns are shown additionally.
     """
@@ -1017,7 +1017,7 @@ def run_benchmark(X, meta, lab, use_mileage=False, budgets=(10, 60), n_subsets=3
           f"({ib_t.mean()*100:.0f}% in the 3.75-4.10 V band) | Q_ref {q:.2f} Ah")
     sd_field = pretrain(norm_seq(Xpre), None, epochs=ssl_epochs, tag="field only")
 
-    names = ["mean predictor", "LSTM", "CNN", "Transformer", "PGT scratch", "PGT + SSL"]
+    names = ["mean predictor", "LSTM", "CNN", "Transformer", "Proposed method scratch", "Proposed method + SSL"]
     results = {}
     for k in budgets:
         M = {n: [] for n in names}
@@ -1033,13 +1033,13 @@ def run_benchmark(X, meta, lab, use_mileage=False, budgets=(10, 60), n_subsets=3
                 mdl = SeqBaseline(kind, n_sc=len(pack)).to(dev)
                 fit_base(mdl, tr, D_v, seed=s)
                 preds[kind] = _predict_base(mdl, D_t)
-            for name, init in (("PGT scratch", None), ("PGT + SSL", sd_field)):
+            for name, init in (("Proposed method scratch", None), ("Proposed method + SSL", sd_field)):
                 torch.manual_seed(s)
-                mdl = PGTNet(n_pack=len(pack)).to(dev)
+                mdl = PhysicsGuidedTransformer(n_pack=len(pack)).to(dev)
                 if init is not None:
                     mdl.lstm.load_state_dict(init)
-                fit_pgt(mdl, tr, D_v, [{"params": mdl.parameters(), "lr": 1e-3}], seed=s)
-                preds[name] = predict_pgt(mdl, D_t)[0]
+                fit_transformer(mdl, tr, D_v, [{"params": mdl.parameters(), "lr": 1e-3}], seed=s)
+                preds[name] = predict_transformer(mdl, D_t)[0]
             for n in names:
                 a = soh_metrics(preds[n] * q, yt * q, q, seg=seg_t)
                 b = soh_metrics(preds[n][ib_t] * q, yt[ib_t] * q, q)
@@ -1107,7 +1107,7 @@ def _agg(P, y, qv, seg, mask=None):
 
 
 def run_full(Xs, metas, lab, use_mileage=False, seeds=(42,), epochs=20, bs=512, patience=5, n_pre=300000, ssl_epochs=3, lab_epochs=6,
-             models=("LSTM", "CNN", "Transformer", "PGT scratch", "PGT + SSL", "PGT (no rho)", "PGT + lab pretrain"),
+             models=("LSTM", "CNN", "Transformer", "Proposed method scratch", "Proposed method + SSL", "Proposed method (no rho)", "Proposed method + lab pretrain"),
              drop_anomaly=False, stride=1):
     """
     ALL data.  Xs / metas: {1: ..., 2: ..., 3: ...} (field data manufacturers).  One joint model per architecture, vehicle-disjoint
@@ -1115,10 +1115,10 @@ def run_full(Xs, metas, lab, use_mileage=False, seeds=(42,), epochs=20, bs=512, 
     every domain standardised with its own training statistics, ALL labeled snippets of the training vehicles for fine-tuning and
     ALL snippets of the non-validation / non-test vehicles (also unlabeled vehicles) for the self-supervised pre-training.
     TRANSFER-LEARNING variants (what does the laboratory give?):
-      PGT scratch        - lab knowledge only through the rho token (healthy-slope reference measured on lab cells)
-      PGT (no rho)       - the rho token is hidden: NO lab information at all
-      PGT + lab pretrain - the whole network is first trained on LAB snippets (weights transferred), then fine-tuned on the field
-      PGT + SSL          - self-supervised pre-training on unlabeled FIELD snippets (not a lab transfer)
+      Proposed method scratch        - lab knowledge only through the rho token (healthy-slope reference measured on lab cells)
+      Proposed method (no rho)       - the rho token is hidden: NO lab information at all
+      Proposed method + lab pretrain - the whole network is first trained on LAB snippets (weights transferred), then fine-tuned on the field
+      Proposed method + SSL          - self-supervised pre-training on unlabeled FIELD snippets (not a lab transfer)
     stride > 1 only for quick smoke tests.
     """
     ds_ids = sorted(Xs)
@@ -1193,10 +1193,10 @@ def run_full(Xs, metas, lab, use_mileage=False, seeds=(42,), epochs=20, bs=512, 
     TR_h, VA_h = hide_rho(TR), hide_rho(VA)
     for d in ds_ids:
         D[d]["te_h"] = hide_rho(D[d]["te"])
-    sd_field = pretrain(np.concatenate(pre_pool), None, epochs=ssl_epochs, tag="all vehicles") if "PGT + SSL" in models else None
+    sd_field = pretrain(np.concatenate(pre_pool), None, epochs=ssl_epochs, tag="all vehicles") if "Proposed method + SSL" in models else None
     del pre_pool
     lab_sd = None
-    if "PGT + lab pretrain" in models:
+    if "Proposed method + lab pretrain" in models:
         mu_a, sd_a = np.mean(mu_list, axis=0), np.mean(sd_list, axis=0)
         st_a = {k: np.mean([st[k] for st in st_list], axis=0) for k in st_list[0]}
         lab_in = build_inputs(((Lc - mu_a[:2]) / sd_a[:2]).astype(np.float32), [True, True] + [False] * 5, Fl, None, yl, st_a, pack)
@@ -1205,8 +1205,8 @@ def run_full(Xs, metas, lab, use_mileage=False, seeds=(42,), epochs=20, bs=512, 
         D_l_tr = _to_t({k: v[trm] for k, v in lab_in.items()})
         D_l_va = _to_t({k: v[vam] for k, v in lab_in.items()})
         torch.manual_seed(0)
-        lm = PGTNet(n_pack=len(pack)).to(dev)
-        best = fit_pgt(lm, D_l_tr, D_l_va, [{"params": lm.parameters(), "lr": 1e-3}], epochs=lab_epochs, bs=256, patience=3)
+        lm = PhysicsGuidedTransformer(n_pack=len(pack)).to(dev)
+        best = fit_transformer(lm, D_l_tr, D_l_va, [{"params": lm.parameters(), "lr": 1e-3}], epochs=lab_epochs, bs=256, patience=3)
         print(f"lab pre-training of the whole network: lab validation RMSE {100 * best:.2f} % SOH", flush=True)
         lab_sd = copy.deepcopy(lm.state_dict())
         del lm, D_l_tr, D_l_va
@@ -1230,20 +1230,20 @@ def run_full(Xs, metas, lab, use_mileage=False, seeds=(42,), epochs=20, bs=512, 
                     fit_base(mdl, TR, VA, epochs=epochs, bs=bs, patience=patience, seed=seed)
                     P = np.concatenate([_predict_base(mdl, D[d]["te"]) for d in ds_ids])
                 else:
-                    mdl = PGTNet(n_pack=len(pack)).to(dev)
+                    mdl = PhysicsGuidedTransformer(n_pack=len(pack)).to(dev)
                     d_tr, d_va, tes = TR, VA, [D[d]["te"] for d in ds_ids]
                     groups = [{"params": mdl.parameters(), "lr": 1e-3}]
-                    if name == "PGT + SSL":
+                    if name == "Proposed method + SSL":
                         mdl.lstm.load_state_dict(sd_field)
-                    elif name == "PGT (no rho)":
+                    elif name == "Proposed method (no rho)":
                         d_tr, d_va, tes = TR_h, VA_h, [D[d]["te_h"] for d in ds_ids]
-                    elif name == "PGT + lab pretrain":
+                    elif name == "Proposed method + lab pretrain":
                         mdl.load_state_dict(lab_sd)
                         new = [mdl.w_pk, mdl.b_pk]
                         old = [p for p in mdl.parameters() if all(p is not z for z in new)]
                         groups = [{"params": old, "lr": 3e-4}, {"params": new, "lr": 2e-3}]
-                    fit_pgt(mdl, d_tr, d_va, groups, epochs=epochs, bs=bs, patience=patience, seed=seed)
-                    P = np.concatenate([predict_pgt(mdl, t)[0] for t in tes])
+                    fit_transformer(mdl, d_tr, d_va, groups, epochs=epochs, bs=bs, patience=patience, seed=seed)
+                    P = np.concatenate([predict_transformer(mdl, t)[0] for t in tes])
                 del mdl
                 torch.cuda.empty_cache()
                 print(f"  seed {seed}: {name} trained and evaluated ({time.time() - t0:.0f}s)", flush=True)
@@ -1303,7 +1303,7 @@ def vehicle_bootstrap(results, a, b, n_boot=4000, seed=0):
     return float(gains.mean()), tuple(np.percentile(gains, [2.5, 97.5])), float((gains > 0).mean())
 
 
-def bootstrap_table(results, target="PGT scratch", others=("mean predictor", "LSTM", "CNN", "Transformer")):
+def bootstrap_table(results, target="Proposed method scratch", others=("mean predictor", "LSTM", "CNN", "Transformer")):
     print(f"RMSE gain of {target} over each model, vehicle-level bootstrap (test vehicles resampled, stratified by manufacturer)")
     print(f"   {'compared with':16s} {'mean gain %':>12s} {'95 % interval':>20s} {'P(gain > 0)':>12s}")
     for o in others:
@@ -1321,7 +1321,7 @@ Target = real EV packs of ONE chemistry (field data: NCM; 7 variables + pack sig
 
 Two ways in which the lab can help, both tested for several SOURCE SETS:
   "rho only"          : the lab only provides the healthy-slope reference curve (rho token) of the chosen source set
-  "weights + token"   : the whole PGT-Net is first trained on the lab snippets of the source set (absent tokens masked, a
+  "weights + token"   : the whole physics-guided transformer is first trained on the lab snippets of the source set (absent tokens masked, a
                         CHEMISTRY token tells the network which chemistry a snippet comes from; field snippets get the NCM token),
                         then fine-tuned on ALL field data
   "weights, no token" : same without the chemistry token  (shows whether chemistry-awareness avoids negative transfer)
@@ -1331,8 +1331,8 @@ Source sets (default): NCM only | NCA only | all three | without NCM (NCA + NCM+
 Everything is evaluated on ALL test snippets of the held-out vehicles (all three manufacturers, 70/15/15 vehicle split) with the same
 metrics as run_full(); gains over "no lab" come with vehicle-level bootstrap intervals.
 
-Needs the clean bundle (pgt_clean.py): load_ev, make_splits_all, rows_of, ref_capacity, field_features, field_channels, lab_channels,
-slope_feats, in_band, healthy_curve, build_inputs, PGTNet, fit_pgt, predict_pgt, _to_t, _agg, vehicle_bootstrap, SHARED, PACK_COLS.
+Needs the clean bundle (transformer_clean.py): load_ev, make_splits_all, rows_of, ref_capacity, field_features, field_channels, lab_channels,
+slope_feats, in_band, healthy_curve, build_inputs, PhysicsGuidedTransformer, fit_transformer, predict_transformer, _to_t, _agg, vehicle_bootstrap, SHARED, PACK_COLS.
 Usage:   res = run_transfer(Xs, metas, lab)
 """
 import sys
@@ -1342,8 +1342,8 @@ CHEM_FIELD = 1                                            # the field packs are 
 DEFAULT_SETS = {"NCM only": [1], "NCA only": [0], "all three": [0, 1, 2], "without NCM": [0, 2]}
 
 
-class PGTChem(PGTNet):
-    """PGT-Net with one extra CHEMISTRY token."""
+class ChemistryTransformer(PhysicsGuidedTransformer):
+    """physics-guided transformer with one extra CHEMISTRY token."""
 
     def __init__(self, n_chem=4, **kw):
         super().__init__(**kw)
@@ -1440,14 +1440,14 @@ def pretrain_lab(lab_in, cell, token, epochs, n_pack, seed=0):
     tr = _to_t({k: v[trm] for k, v in lab_in.items()})
     va = _to_t({k: v[vam] for k, v in lab_in.items()})
     torch.manual_seed(seed)
-    m = (PGTChem(n_chem=4, n_pack=n_pack) if token else PGTNet(n_pack=n_pack)).to(dev)
-    best = fit_pgt(m, tr, va, [{"params": m.parameters(), "lr": 1e-3}], epochs=epochs, bs=256, patience=3)
+    m = (ChemistryTransformer(n_chem=4, n_pack=n_pack) if token else PhysicsGuidedTransformer(n_pack=n_pack)).to(dev)
+    best = fit_transformer(m, tr, va, [{"params": m.parameters(), "lr": 1e-3}], epochs=epochs, bs=256, patience=3)
     return copy.deepcopy(m.state_dict()), best
 
 
 def finetune_field(TR, VA, tes, kind, sd, n_pack, seed, epochs, bs, patience):
     torch.manual_seed(seed)
-    m = (PGTChem(n_chem=4, n_pack=n_pack) if kind == "token" else PGTNet(n_pack=n_pack)).to(dev)
+    m = (ChemistryTransformer(n_chem=4, n_pack=n_pack) if kind == "token" else PhysicsGuidedTransformer(n_pack=n_pack)).to(dev)
     if sd is not None:
         m.load_state_dict(sd)
         new = [m.w_pk, m.b_pk]
@@ -1455,8 +1455,8 @@ def finetune_field(TR, VA, tes, kind, sd, n_pack, seed, epochs, bs, patience):
         groups = [{"params": old, "lr": 3e-4}, {"params": new, "lr": 2e-3}]
     else:
         groups = [{"params": m.parameters(), "lr": 1e-3}]
-    fit_pgt(m, TR, VA, groups, epochs=epochs, bs=bs, patience=patience, seed=seed)
-    P = np.concatenate([predict_pgt(m, t)[0] for t in tes])
+    fit_transformer(m, TR, VA, groups, epochs=epochs, bs=bs, patience=patience, seed=seed)
+    P = np.concatenate([predict_transformer(m, t)[0] for t in tes])
     del m
     torch.cuda.empty_cache()
     return P
@@ -1675,9 +1675,9 @@ def run_transfer_budget(Xs, metas, lab, fracs=(0.05, 0.10, 0.20), n_subsets=5, s
 
 # ================= history_net.py =================
 """
-history_net.py  --  PGT-Net + vehicle-history model, ALL data, NO mileage
+history_net.py  --  physics-guided transformer + vehicle-history model, ALL data, NO mileage
 =========================================================================
-Stage 1  snippet model: PGT-Net (physics tokens + lab healthy-slope reference rho, all three lab chemistries), trained on ALL labeled
+Stage 1  snippet model: physics-guided transformer (physics tokens + lab healthy-slope reference rho, all three lab chemistries), trained on ALL labeled
          snippets of the training vehicles of all three manufacturers, an ensemble of n_seeds seeds.   Input: ONE charging snippet.
 Stage 2  history model: a tiny GRU that reads the SEQUENCE of per-segment predictions of ONE vehicle (in the order of its charging
          segments) together with a few summary statistics (spread of the predictions, number of snippets, share of snippets inside the
@@ -1926,10 +1926,10 @@ Task      : pack SOH from ONE charging snippet (21 min), NO mileage (main settin
 Source    : TJU laboratory cells, all three chemistries (NCA, NCM, NCM+NCA), single cells, only V and I.
 Target    : field data, all three manufacturers (NCM packs), ALL labeled snippets, vehicle-disjoint 70/15/15 split.
 Transfer  : cell -> pack, lab -> field, several chemistries -> one chemistry.  Two forms:
-              * reference transfer : rho = healthy lab slope curve / snippet slope  (PGT-Net only, a physics token)
-              * weight transfer    : the network is first trained on the lab snippets (absent tokens masked in PGT-Net; zero-filled
+              * reference transfer : rho = healthy lab slope curve / snippet slope  (physics-guided transformer only, a physics token)
+              * weight transfer    : the network is first trained on the lab snippets (absent tokens masked in physics-guided transformer; zero-filled
                                      missing channels for LSTM / CNN / Transformer), then fine-tuned on the field.
-Models    : LSTM, CNN, Transformer (each: scratch and + lab weights)   |   PGT-Net (no lab | rho | rho + lab weights)
+Models    : LSTM, CNN, Transformer (each: scratch and + lab weights)   |   physics-guided transformer (no lab | rho | rho + lab weights)
 Budgets   : fractions of the labeled TRAINING vehicles (per manufacturer, at least one vehicle; validation vehicles are reduced the
             same way); 1.0 = all labeled vehicles.  Test = ALL snippets of ALL held-out vehicles, always.
 Metrics   : RMSE / MAE / MAPE in SOH %, RMSE in Ah, session-level RMSE (predictions of one charging segment averaged), RMSE per
@@ -1975,8 +1975,8 @@ def run_final(Xs, metas, lab, fracs=(0.05, 0.10, 0.20, 1.0), n_subsets=3, seed0=
     LVA = _to_t({k: v[~trm] for k, v in lab_in.items()})
 
     # ---- stage A: lab pre-training, once per architecture ----
-    sd_pgt, b = pretrain_lab(lab_in, cell, False, lab_epochs, n_pack)
-    print(f"lab pre-training PGT-Net: lab validation RMSE {100 * b:.2f} % SOH", flush=True)
+    sd_transformer, b = pretrain_lab(lab_in, cell, False, lab_epochs, n_pack)
+    print(f"lab pre-training physics-guided transformer: lab validation RMSE {100 * b:.2f} % SOH", flush=True)
     sd_base = {}
     for kind in families:
         torch.manual_seed(0)
@@ -2002,7 +2002,7 @@ def run_final(Xs, metas, lab, fracs=(0.05, 0.10, 0.20, 1.0), n_subsets=3, seed0=
     mil_te = np.concatenate([C[d]["F"]["te"].mileage.values for d in ds_ids])
 
     names = (["mean predictor"] + (["linear (mileage only)"] if use_mileage else []) + [f"{k} scratch" for k in families] + [f"{k} + lab" for k in families] +
-             ["PGT-Net (no lab)", "PGT-Net (rho)", "PGT-Net (rho + lab weights)"])
+             ["physics-guided transformer (no lab)", "physics-guided transformer (rho)", "physics-guided transformer (rho + lab weights)"])
     results = {}
     for f in fracs:
         preds = {n: [] for n in names}
@@ -2035,10 +2035,10 @@ def run_final(Xs, metas, lab, fracs=(0.05, 0.10, 0.20, 1.0), n_subsets=3, seed0=
                     preds[kind + tag].append(np.concatenate([_predict_base(mdl, t) for t in tes]))
                     del mdl
                     torch.cuda.empty_cache()
-            preds["PGT-Net (no lab)"].append(finetune_field(hide_rho_t(TRs), hide_rho_t(VAs), [hide_rho_t(t) for t in tes],
+            preds["physics-guided transformer (no lab)"].append(finetune_field(hide_rho_t(TRs), hide_rho_t(VAs), [hide_rho_t(t) for t in tes],
                                                             "plain", None, n_pack, seed, epochs, bs_f, patience))
-            preds["PGT-Net (rho)"].append(finetune_field(TRs, VAs, tes, "plain", None, n_pack, seed, epochs, bs_f, patience))
-            preds["PGT-Net (rho + lab weights)"].append(finetune_field(TRs, VAs, tes, "plain", sd_pgt, n_pack, seed, epochs, bs_f, patience))
+            preds["physics-guided transformer (rho)"].append(finetune_field(TRs, VAs, tes, "plain", None, n_pack, seed, epochs, bs_f, patience))
+            preds["physics-guided transformer (rho + lab weights)"].append(finetune_field(TRs, VAs, tes, "plain", sd_transformer, n_pack, seed, epochs, bs_f, patience))
             if f < 1.0:
                 del TRs, VAs
             print(f"  {int(100 * f)} % of the labeled vehicles, subset {sub + 1}/{n_sub} done", flush=True)
@@ -2063,11 +2063,11 @@ def run_final(Xs, metas, lab, fracs=(0.05, 0.10, 0.20, 1.0), n_subsets=3, seed0=
                   f"{mean(n, 'seg_rmse_%'):15.3f}" + "".join(f"{mean(n, f'rmse_d{d}'):11.3f}" for d in ds_ids), flush=True)
         print("   RMSE gain of the SECOND model over the FIRST (vehicle-level bootstrap; positive = second is better)")
         print(f"   {'comparison':62s} {'gain %':>8s} {'95 % interval':>18s} {'P(gain>0)':>10s}")
-        pairs = [(f"{k} scratch", f"{k} + lab") for k in families] + [("PGT-Net (no lab)", "PGT-Net (rho)"),
-                                                                      ("PGT-Net (rho)", "PGT-Net (rho + lab weights)")]
+        pairs = [(f"{k} scratch", f"{k} + lab") for k in families] + [("physics-guided transformer (no lab)", "physics-guided transformer (rho)"),
+                                                                      ("physics-guided transformer (rho)", "physics-guided transformer (rho + lab weights)")]
         if use_mileage:
-            pairs = [("linear (mileage only)", "PGT-Net (rho)")] + pairs
-        pairs += [(f"{k} scratch", "PGT-Net (rho)") for k in families] + [(f"{k} + lab", "PGT-Net (rho + lab weights)") for k in families]
+            pairs = [("linear (mileage only)", "physics-guided transformer (rho)")] + pairs
+        pairs += [(f"{k} scratch", "physics-guided transformer (rho)") for k in families] + [(f"{k} + lab", "physics-guided transformer (rho + lab weights)") for k in families]
         for a_, b_ in pairs:
             m_, ci, p_ = vehicle_bootstrap(res_f, a_, b_)
             print(f"   {a_ + '  ->  ' + b_:62s} {m_:8.1f} {f'[{ci[0]:+.1f}, {ci[1]:+.1f}]':>18s} {100 * p_:9.0f}%", flush=True)
@@ -2085,7 +2085,7 @@ def run_final(Xs, metas, lab, fracs=(0.05, 0.10, 0.20, 1.0), n_subsets=3, seed0=
 #
 # Run final_all.py first (it defines the data pipeline, the models and fit_* helpers), then paste this file into ONE cell.
 #
-#   models  : LSTM | CNN | Transformer | PGT-Net
+#   models  : LSTM | CNN | Transformer | physics-guided transformer
 #   methods : every method moves knowledge from the LAB (TJU cells, V and I only, three chemistries) to the FIELD (field data packs)
 #       field only         reference, NOT a transfer: trained on the field labels alone
 #       lab pretrain + FT  the whole network is first trained on the lab snippets, then fine-tuned on the field (all weights)
@@ -2094,9 +2094,9 @@ def run_final(Xs, metas, lab, fracs=(0.05, 0.10, 0.20, 1.0), n_subsets=3, seed0=
 #       CORAL              same, with the CORAL covariance-alignment loss
 #       DANN               same, with a domain classifier behind a gradient-reversal layer
 #       SSL                self-supervised pre-training on unlabeled lab + field series, then fine-tuning on the field
-#                          (PGT-Net: contrastive + reconstruction pre-training of its channel encoder;
+#                          (physics-guided transformer: contrastive + reconstruction pre-training of its channel encoder;
 #                           LSTM / CNN / Transformer: masked-reconstruction pre-training of their encoder)
-#   references: mean predictor, linear (mileage only), PGT-Net without any lab information (no rho)
+#   references: mean predictor, linear (mileage only), physics-guided transformer without any lab information (no rho)
 #
 # Fairness: the same vehicle-disjoint 70/15/15 split, the same lab data, the same label budgets / vehicle subsets, the same seeds,
 # the same early stopping on the field VALIDATION vehicles for every (model, method).
@@ -2115,7 +2115,7 @@ def run_final(Xs, metas, lab, fracs=(0.05, 0.10, 0.20, 1.0), n_subsets=3, seed0=
 # =====================================================================================
 import math
 
-BENCH_MODELS = ("LSTM", "CNN", "Transformer", "PGT-Net")
+BENCH_MODELS = ("LSTM", "CNN", "Transformer", "physics-guided transformer")
 BENCH_METHODS = ("lab pretrain + FT", "partial FT", "MMD", "CORAL", "DANN", "SSL")
 
 
@@ -2123,12 +2123,12 @@ BENCH_METHODS = ("lab pretrain + FT", "partial FT", "MMD", "CORAL", "DANN", "SSL
 # uniform interface for the four architectures
 # ----------------------------------------------------------------------------------------------
 def _mk(kind, n_pack):
-    return (PGTNet(n_pack=n_pack) if kind == "PGT-Net" else SeqBaseline(kind, n_sc=n_pack + (len(SHARED) if BASE_PHYS else 0))).to(dev)
+    return (PhysicsGuidedTransformer(n_pack=n_pack) if kind == "physics-guided transformer" else SeqBaseline(kind, n_sc=n_pack + (len(SHARED) if BASE_PHYS else 0))).to(dev)
 
 
 def _feat(kind, m, d, idx):
     """(embedding z that goes into the head, predicted mean, log-variance or None) -- same computation as forward()."""
-    if kind == "PGT-Net":
+    if kind == "physics-guided transformer":
         seq = d["seq"][idx]
         B, T, C = seq.shape
         out = m.lstm(seq.permute(0, 2, 1).reshape(B * C, T).unsqueeze(-1))[0]
@@ -2153,11 +2153,11 @@ def _feat(kind, m, d, idx):
 
 
 def _sup(kind, mu, lv, y):
-    return _nll(mu, lv, y) if kind == "PGT-Net" else F.mse_loss(mu, y)
+    return _nll(mu, lv, y) if kind == "physics-guided transformer" else F.mse_loss(mu, y)
 
 
 def _predict(kind, m, d):
-    return predict_pgt(m, d)[0] if kind == "PGT-Net" else _predict_base(m, d)
+    return predict_transformer(m, d)[0] if kind == "physics-guided transformer" else _predict_base(m, d)
 
 
 def _predict_many(kind, m, ds):
@@ -2165,8 +2165,8 @@ def _predict_many(kind, m, ds):
 
 
 def _fit(kind, m, tr, va, groups_or_lr, epochs, bs, patience, seed):
-    if kind == "PGT-Net":
-        return fit_pgt(m, tr, va, groups_or_lr, epochs=epochs, bs=bs, patience=patience, seed=seed)
+    if kind == "physics-guided transformer":
+        return fit_transformer(m, tr, va, groups_or_lr, epochs=epochs, bs=bs, patience=patience, seed=seed)
     return fit_base(m, tr, va, epochs=epochs, bs=bs, patience=patience, lr=groups_or_lr, seed=seed)
 
 
@@ -2321,7 +2321,7 @@ def ssl_base(kind, Xf, Xl, n_pack, epochs, seed=0, bs=128):
 def _train_scratch(kind, TRs, VAs, n_pack, seed, epochs, bs, patience):
     torch.manual_seed(seed)
     m = _mk(kind, n_pack)
-    _fit(kind, m, TRs, VAs, [{"params": m.parameters(), "lr": 1e-3}] if kind == "PGT-Net" else 1e-3, epochs, bs, patience, seed)
+    _fit(kind, m, TRs, VAs, [{"params": m.parameters(), "lr": 1e-3}] if kind == "physics-guided transformer" else 1e-3, epochs, bs, patience, seed)
     return m
 
 
@@ -2329,7 +2329,7 @@ def _train_lab_ft(kind, sd, TRs, VAs, n_pack, seed, epochs, bs, patience):
     torch.manual_seed(seed)
     m = _mk(kind, n_pack)
     m.load_state_dict(sd)
-    if kind == "PGT-Net":                                          # same recipe as run_final: new pack-token layers learn faster
+    if kind == "physics-guided transformer":                                          # same recipe as run_final: new pack-token layers learn faster
         new = [m.w_pk, m.b_pk]
         old = [p for p in m.parameters() if all(p is not z for z in new)]
         _fit(kind, m, TRs, VAs, [{"params": old, "lr": 3e-4}, {"params": new, "lr": 2e-3}], epochs, bs, patience, seed)
@@ -2343,13 +2343,13 @@ def _train_partial(kind, sd, TRs, VAs, n_pack, seed, epochs, bs, patience):
     torch.manual_seed(seed)
     m = _mk(kind, n_pack)
     m.load_state_dict(sd)
-    frozen = ("lstm", "ch_proj", "ch_emb", "w_sh", "b_sh", "enc", "cls") if kind == "PGT-Net" else ("enc", "inp", "pos")
+    frozen = ("lstm", "ch_proj", "ch_emb", "w_sh", "b_sh", "enc", "cls") if kind == "physics-guided transformer" else ("enc", "inp", "pos")
     train_p = []
     for name, p in m.named_parameters():
         p.requires_grad = not name.startswith(frozen)
         if p.requires_grad:
             train_p.append(p)
-    _fit(kind, m, TRs, VAs, [{"params": train_p, "lr": 2e-3}] if kind == "PGT-Net" else 2e-3, epochs, bs, patience, seed)
+    _fit(kind, m, TRs, VAs, [{"params": train_p, "lr": 2e-3}] if kind == "physics-guided transformer" else 2e-3, epochs, bs, patience, seed)
     return m
 
 
@@ -2363,7 +2363,7 @@ def _train_da(kind, method, LTR, TR, TRs, VAs, same_pool, n_pack, seed, epochs, 
 def _train_ssl(kind, ssl_sd, TRs, VAs, n_pack, seed, epochs, bs, patience):
     torch.manual_seed(seed)
     m = _mk(kind, n_pack)
-    if kind == "PGT-Net":
+    if kind == "physics-guided transformer":
         m.lstm.load_state_dict(ssl_sd)
         _fit(kind, m, TRs, VAs, [{"params": m.parameters(), "lr": 1e-3}], epochs, bs, patience, seed)
     else:
@@ -2421,7 +2421,7 @@ def run_bench(Xs, metas, lab, fracs=(0.10, 1.0), n_subsets=3, models=BENCH_MODEL
         for kind in models:
             torch.manual_seed(0)
             m = _mk(kind, n_pack)
-            b = _fit(kind, m, LTR, LVA, [{"params": m.parameters(), "lr": 1e-3}] if kind == "PGT-Net" else 1e-3, lab_epochs, 256, 3, 0)
+            b = _fit(kind, m, LTR, LVA, [{"params": m.parameters(), "lr": 1e-3}] if kind == "physics-guided transformer" else 1e-3, lab_epochs, 256, 3, 0)
             sd_lab[kind] = copy.deepcopy(m.state_dict())
             print(f"lab pre-training {kind}: lab validation RMSE {100 * b:.2f} % SOH", flush=True)
             del m
@@ -2434,7 +2434,7 @@ def run_bench(Xs, metas, lab, fracs=(0.10, 1.0), n_subsets=3, models=BENCH_MODEL
         Xssl = np.concatenate(Xssl)
         Xl_ssl = Lz[rng.choice(len(Lz), size=min(len(Lz), 20000), replace=False)]
         for kind in models:
-            sd_ssl[kind] = (pretrain(Xssl, Xl_ssl, epochs=ssl_epochs, tag="lab + field") if kind == "PGT-Net"
+            sd_ssl[kind] = (pretrain(Xssl, Xl_ssl, epochs=ssl_epochs, tag="lab + field") if kind == "physics-guided transformer"
                             else ssl_base(kind, Xssl, Xl_ssl, n_pack, ssl_epochs))
         del Xssl, Xl_ssl
 
@@ -2452,7 +2452,7 @@ def run_bench(Xs, metas, lab, fracs=(0.10, 1.0), n_subsets=3, models=BENCH_MODEL
     mil_va = np.concatenate([C[d]["F"]["va"].mileage.values for d in ds_ids])
     mil_te = np.concatenate([C[d]["F"]["te"].mileage.values for d in ds_ids])
 
-    refs = ["mean predictor"] + (["linear (mileage only)"] if use_mileage else []) + (["PGT-Net | no lab (no rho)"] if "PGT-Net" in models else [])
+    refs = ["mean predictor"] + (["linear (mileage only)"] if use_mileage else []) + (["physics-guided transformer | no lab (no rho)"] if "physics-guided transformer" in models else [])
     trans = [f"{k} | {me}" for k in models for me in methods]
     field_only = [f"{k} | field only" for k in models]
     names = refs + field_only + trans
@@ -2490,9 +2490,9 @@ def run_bench(Xs, metas, lab, fracs=(0.10, 1.0), n_subsets=3, models=BENCH_MODEL
                     lin_te.append(a0 + a1 * mil_te[o_te:o_te + te_sizes[i]]); lin_va.append(a0 + a1 * mil_va[o_va:o_va + va_sizes[i]])
                     o_te += te_sizes[i]; o_va += va_sizes[i]
                 store("linear (mileage only)", np.concatenate(lin_te), np.concatenate(lin_va))
-            if "PGT-Net" in models:
-                m = _train_scratch("PGT-Net", hide_rho_t(TRs), hide_rho_t(VAs), n_pack, seed, epochs, bs_f, patience)
-                store("PGT-Net | no lab (no rho)", _predict_many("PGT-Net", m, [hide_rho_t(t) for t in tes]), _predict("PGT-Net", m, hide_rho_t(VA)))
+            if "physics-guided transformer" in models:
+                m = _train_scratch("physics-guided transformer", hide_rho_t(TRs), hide_rho_t(VAs), n_pack, seed, epochs, bs_f, patience)
+                store("physics-guided transformer | no lab (no rho)", _predict_many("physics-guided transformer", m, [hide_rho_t(t) for t in tes]), _predict("physics-guided transformer", m, hide_rho_t(VA)))
                 del m
 
             for kind in models:
@@ -2603,7 +2603,7 @@ def _lab_view_pred(kind, m, d, bs=20000):
     return np.concatenate(out)
 
 
-def lab_diag(Xs, metas, lab, models=("LSTM", "CNN", "Transformer", "PGT-Net"), n_subsets=15, fracs=(0.02, 0.05, 1.0),
+def lab_diag(Xs, metas, lab, models=("LSTM", "CNN", "Transformer", "physics-guided transformer"), n_subsets=15, fracs=(0.02, 0.05, 1.0),
              lab_epochs=6, n_lab=100000, drop_anomaly=False, stride=1):
     ds_ids = sorted(Xs)
     sp = make_splits_all(metas, drop_anomaly=drop_anomaly)
@@ -2643,7 +2643,7 @@ def lab_diag(Xs, metas, lab, models=("LSTM", "CNN", "Transformer", "PGT-Net"), n
     for kind in models:
         torch.manual_seed(0)
         m = _mk(kind, n_pack)
-        b = _fit(kind, m, LTR, LVA, [{"params": m.parameters(), "lr": 1e-3}] if kind == "PGT-Net" else 1e-3, lab_epochs, 256, 3, 0)
+        b = _fit(kind, m, LTR, LVA, [{"params": m.parameters(), "lr": 1e-3}] if kind == "physics-guided transformer" else 1e-3, lab_epochs, 256, 3, 0)
         p_te = np.concatenate([_lab_view_pred(kind, m, tes_d[d]) for d in ds_ids])
         p_tr = _lab_view_pred(kind, m, TR)
         corr = float(np.corrcoef(p_te, y_te)[0, 1])
@@ -2882,7 +2882,7 @@ def oob_reasons(Xs, metas, drop_anomaly=False, stride=1):
 #   per-bin offset-only reference (the number after the slash)
 # usage:   dg3 = lab_diag_bins(Xs, metas, lab, match=False);   dg3m = lab_diag_bins(Xs, metas, lab, match=True)
 # ----------------------------------------------------------------------------------------------
-def lab_diag_bins(Xs, metas, lab, match=False, models=("LSTM", "CNN", "Transformer", "PGT-Net"), n_subsets=15, fracs=(0.02, 1.0),
+def lab_diag_bins(Xs, metas, lab, match=False, models=("LSTM", "CNN", "Transformer", "physics-guided transformer"), n_subsets=15, fracs=(0.02, 1.0),
                   lab_epochs=6, n_lab=100000, drop_anomaly=False, stride=1, edges=(0.0, 3.75, 3.90, 4.10, 9.0)):
     ds_ids = sorted(Xs)
     sp = make_splits_all(metas, drop_anomaly=drop_anomaly)
@@ -2937,7 +2937,7 @@ def lab_diag_bins(Xs, metas, lab, match=False, models=("LSTM", "CNN", "Transform
     for kind in models:
         torch.manual_seed(0)
         m = _mk(kind, n_pack)
-        b = _fit(kind, m, LTR, LVA, [{"params": m.parameters(), "lr": 1e-3}] if kind == "PGT-Net" else 1e-3, lab_epochs, 256, 3, 0)
+        b = _fit(kind, m, LTR, LVA, [{"params": m.parameters(), "lr": 1e-3}] if kind == "physics-guided transformer" else 1e-3, lab_epochs, 256, 3, 0)
         p_te = np.concatenate([_lab_view_pred(kind, m, tes_d[d]) for d in ds_ids])
         p_tr = _lab_view_pred(kind, m, TR)
         for k in range(nb):
@@ -2972,7 +2972,7 @@ def lab_diag_bins(Xs, metas, lab, match=False, models=("LSTM", "CNN", "Transform
 
 # ----------------------------------------------------------------------------------------------
 # TEST: lab "reference" ensemble inside the SOH-window bin.
-#   core bin (3.75 <= mean V < 3.90): prediction = (1-w) * field-only PGT-Net + w * lab-trained PGT-Net after a per-manufacturer linear
+#   core bin (3.75 <= mean V < 3.90): prediction = (1-w) * field-only physics-guided transformer + w * lab-trained physics-guided transformer after a per-manufacturer linear
 #   calibration on the labelled field vehicles of the same subset (zero field training of the lab network).  Everything else: field-only.
 #   w is fixed BEFORE looking at test (primary 0.5); 0.25 / 0.75 are shown as sensitivity.  The field-only predictions come from the
 #   saved run_bench pickles (same subsets / seeds), so the comparison is paired.
@@ -3006,9 +3006,9 @@ def lab_reference_ens(Xs, metas, lab, runs, ws=(0.5, 0.25, 0.75), lab_epochs=6, 
     trm = cell % 10 != 0
     LTR = _to_t({k: v[trm] for k, v in lab_in.items()}); LVA = _to_t({k: v[~trm] for k, v in lab_in.items()})
     torch.manual_seed(0)
-    m = _mk("PGT-Net", n_pack)
-    _fit("PGT-Net", m, LTR, LVA, [{"params": m.parameters(), "lr": 1e-3}], lab_epochs, 256, 3, 0)
-    p_te = np.concatenate([_lab_view_pred("PGT-Net", m, tes_d[d]) for d in ds_ids]); p_tr = _lab_view_pred("PGT-Net", m, TR)
+    m = _mk("physics-guided transformer", n_pack)
+    _fit("physics-guided transformer", m, LTR, LVA, [{"params": m.parameters(), "lr": 1e-3}], lab_epochs, 256, 3, 0)
+    p_te = np.concatenate([_lab_view_pred("physics-guided transformer", m, tes_d[d]) for d in ds_ids]); p_tr = _lab_view_pred("physics-guided transformer", m, TR)
     car_tr = np.concatenate([C[d]["car_tr"] for d in ds_ids]); ds_tr = np.concatenate([np.full(len(C[d]["car_tr"]), d) for d in ds_ids])
     y_tr = np.concatenate([C[d]["y"]["tr"] for d in ds_ids])
     ds_te = np.concatenate([np.full(len(C[d]["y"]["te"]), d) for d in ds_ids])
@@ -3017,7 +3017,7 @@ def lab_reference_ens(Xs, metas, lab, runs, ws=(0.5, 0.25, 0.75), lab_epochs=6, 
     rm = lambda e: 100 * float(np.sqrt(np.mean(e ** 2)))
     out = {}
     for frac, path in runs:
-        D = _pk.load(open(path, "rb"))[frac]["_data"]; y = D["y"]; fo = D["preds"]["PGT-Net | field only"]
+        D = _pk.load(open(path, "rb"))[frac]["_data"]; y = D["y"]; fo = D["preds"]["physics-guided transformer | field only"]
         assert len(y) == len(vm_te), (len(y), len(vm_te))
         res = {w: {"all": [], "core": []} for w in ws}; base = {"all": [], "core": []}; labcal = []
         for r_i, pf in enumerate(fo):
@@ -3035,7 +3035,7 @@ def lab_reference_ens(Xs, metas, lab, runs, ws=(0.5, 0.25, 0.75), lab_epochs=6, 
             for w in ws:
                 e = pf.copy(); e[ok] = (1 - w) * pf[ok] + w * lc[ok]
                 res[w]["all"].append(rm(e - y)); res[w]["core"].append(rm(e[core_te] - y[core_te]))
-        print(f"\n=== {int(100 * frac)} % labels, {len(fo)} run(s): PGT-Net field-only vs field-only + lab reference inside {core[0]}-{core[1]} V ===")
+        print(f"\n=== {int(100 * frac)} % labels, {len(fo)} run(s): physics-guided transformer field-only vs field-only + lab reference inside {core[0]}-{core[1]} V ===")
         print(f"   field only            all {np.mean(base['all']):.3f} | core {np.mean(base['core']):.3f}      (lab calibrated alone, core: {np.mean(labcal):.3f})")
         for w in ws:
             da, dc = np.array(base["all"]) - np.array(res[w]["all"]), np.array(base["core"]) - np.array(res[w]["core"])
@@ -3049,7 +3049,7 @@ def lab_reference_ens(Xs, metas, lab, runs, ws=(0.5, 0.25, 0.75), lab_epochs=6, 
 
 
 # ===================== run_bench_coral =====================
-def run_bench_coral(Xs, metas, lab, fracs=(0.07, 0.21, 1.0), n_subsets=15, models=("PGT-Net",),
+def run_bench_coral(Xs, metas, lab, fracs=(0.07, 0.21, 1.0), n_subsets=15, models=("physics-guided transformer",),
                     use_mileage=False, seed0=42, epochs=20, bs=512, patience=5, n_lab=100000, align_w=1.0, stride=1,
                     drop_anomaly=False, full_seeds=3, split_seed=0):
     """Clean comparison: every model is trained ONCE with joint laboratory + field training and the CORAL loss
@@ -3153,14 +3153,14 @@ def run_bench_coral(Xs, metas, lab, fracs=(0.07, 0.21, 1.0), n_subsets=15, model
 # What this cell does (all with the protocol of the main comparison: joint lab + field training, CORAL weight 1, vehicle-disjoint splits
 # 100 / 101 / 102, label budgets 1, 3 and 14 vehicles, early stopping on the field validation RMSE, seeds seed0 + subset):
 #
-#   transfer  : PGT-Net field-only (no lab data, no rho) | field-only + rho (lab-derived reference feature, but no lab training)
+#   transfer  : physics-guided transformer field-only (no lab data, no rho) | field-only + rho (lab-derived reference feature, but no lab training)
 #               | joint lab + field training WITHOUT CORAL.   (compare with the CORAL results of the main comparison)
-#   loss      : the three baselines trained with the Gaussian NLL (same loss as PGT-Net)
+#   loss      : the three baselines trained with the Gaussian NLL (same loss as physics-guided transformer)
 #   fieldbase : the three baselines trained on the FIELD data only (no laboratory data, no CORAL), with MSE and with NLL
-#   capacity  : the three baselines widened to about the size of PGT-Net (73 922 parameters), with the squared error and with the NLL
+#   capacity  : the three baselines widened to about the size of physics-guided transformer (73 922 parameters), with the squared error and with the NLL
 #   ablate    : token ablation RETRAINED with the tokens hidden in training AND testing (the old ablation hid them only at test time),
 #               plus  no dSOC | no dQ | no dSOC + dQ | no SOC information at all
-#   valsens   : PGT-Net with other validation vehicles for early stopping (budgets 1 and 3)
+#   valsens   : physics-guided transformer with other validation vehicles for early stopping (budgets 1 and 3)
 #   fewsess   : very few labels: k = 5 / 20 / 100 charging sessions of ONE vehicle (+ k validation sessions): field-only vs joint, with and without CORAL,
 #               and with the NCM lab snippets matched to the field conditions
 #   consist   : segment-consistency loss on the snippets of all training vehicles (labeled or not): field-only + consistency, joint + CORAL + consistency
@@ -3225,8 +3225,8 @@ def _fwd(m, d, idx):
 
 
 # ----------------------------------------------------------------------------------------------
-# 2. baselines: original sizes, Gaussian-NLL heads, and widened versions of about the size of PGT-Net
-#    kind = "PGT-Net" | "<base>" | "<base>/<flags>"   with base in CNN+LSTM, CNN, PINN (= Transformer + physics loss)
+# 2. baselines: original sizes, Gaussian-NLL heads, and widened versions of about the size of physics-guided transformer
+#    kind = "physics-guided transformer" | "<base>" | "<base>/<flags>"   with base in CNN+LSTM, CNN, PINN (= Transformer + physics loss)
 #    and flags joined by "+": "NLL" (two outputs, Gaussian NLL), "W" (width scaled to about 73 922 parameters)
 # ----------------------------------------------------------------------------------------------
 class SeqBaselineCL(nn.Module):
@@ -3268,11 +3268,11 @@ class WideNet(nn.Module):
         return self.enc(self.inp(seq) + self.pos).mean(1)
 
 
-class PGT2Net(nn.Module):
-    """PGT-PINN: the snippet is first read by a PINN-style TIME Transformer (7 channels -> linear -> + learned position -> 1 Transformer layer -> mean over time ->
-    ONE snippet token); this token, the 5 physics tokens, the pack tokens (+ mileage) and a CLS token go into the token Transformer (2 layers, 4 heads, as in PGT-Net).
-    Absent tokens (laboratory: no pack features / no mileage / only 2 channels) are masked exactly as in PGT-Net.  Same forward() signature as PGTNet.
-    The PINN physics term (1 - Pearson(prediction, rho), weight PINN_W) is added to the loss in _feat/_sup (kind 'PGT2'); kind 'PGT2/noPL' leaves it out."""
+class SnippetPhysicsGuidedTransformer(nn.Module):
+    """physics-regularized transformer: the snippet is first read by a PINN-style TIME Transformer (7 channels -> linear -> + learned position -> 1 Transformer layer -> mean over time ->
+    ONE snippet token); this token, the 5 physics tokens, the pack tokens (+ mileage) and a CLS token go into the token Transformer (2 layers, 4 heads, as in physics-guided transformer).
+    Absent tokens (laboratory: no pack features / no mileage / only 2 channels) are masked exactly as in physics-guided transformer.  Same forward() signature as PhysicsGuidedTransformer.
+    The PINN physics term (1 - Pearson(prediction, rho), weight PINN_W) is added to the loss in _feat/_sup (kind 'PP'); kind 'PP/noPL' leaves it out."""
     def __init__(self, n_ch=7, n_shared=5, n_pack=8, d=64, heads=4, layers=2, wt=32, T=128):
         super().__init__()
         self.t_in = nn.Linear(n_ch, wt)
@@ -3306,30 +3306,30 @@ class PGT2Net(nn.Module):
         return o[:, 0], o[:, 1].clamp(-6.0, 3.0)
 
 
-_PGT2_D = {}
+_PP_D = {}
 
 
-def _pgt2_dim(n_pack, target=73922):
-    """Token width d (multiple of 4) whose PGT-PINN has the parameter count closest to PGT-Net's 73 922 (time encoder width fixed to 32)."""
-    if n_pack not in _PGT2_D:
+def _pp_dim(n_pack, target=73922):
+    """Token width d (multiple of 4) whose physics-regularized transformer has the parameter count closest to physics-guided transformer's 73 922 (time encoder width fixed to 32)."""
+    if n_pack not in _PP_D:
         best = None
         for dd in range(32, 129, 4):
-            n = sum(p.numel() for p in PGT2Net(n_pack=n_pack, d=dd).parameters())
+            n = sum(p.numel() for p in SnippetPhysicsGuidedTransformer(n_pack=n_pack, d=dd).parameters())
             if best is None or abs(n - target) < best[0]:
                 best = (abs(n - target), dd, n)
-        _PGT2_D[n_pack] = best[1]
-        print(f"   PGT-PINN (n_pack={n_pack}): token width d = {best[1]}, {best[2]} parameters (PGT-Net: {target})", flush=True)
-    return _PGT2_D[n_pack]
+        _PP_D[n_pack] = best[1]
+        print(f"   physics-regularized transformer (n_pack={n_pack}): token width d = {best[1]}, {best[2]} parameters (physics-guided transformer: {target})", flush=True)
+    return _PP_D[n_pack]
 
 
-def _is_pgt2(kind):
-    return kind.startswith("PGT2")
+def _is_pp_transformer(kind):
+    return kind.startswith("PP")
 
 
 def _spec(kind):
     """-> (base, wide, nll)"""
-    if kind == "PGT-Net":
-        return "PGT", False, False
+    if kind == "physics-guided transformer":
+        return "Proposed method", False, False
     base, _, flags = kind.partition("/")
     fl = set(flags.split("+")) if flags else set()
     assert base in ("CNN+LSTM", "CNN", "PINN") and fl <= {"NLL", "W"}, kind
@@ -3340,7 +3340,7 @@ _WIDTH = {}
 
 
 def _width(base, n_sc, out, target=73922):
-    """Width W (multiple of 4) whose parameter count is closest to the target (PGT-Net: 73 922)."""
+    """Width W (multiple of 4) whose parameter count is closest to the target (physics-guided transformer: 73 922)."""
     key = (base, n_sc, out)
     if key not in _WIDTH:
         best = None
@@ -3349,15 +3349,15 @@ def _width(base, n_sc, out, target=73922):
             if best is None or abs(n - target) < best[0]:
                 best = (abs(n - target), W, n)
         _WIDTH[key] = best[1]
-        print(f"   width of {base} (out={out}): W = {best[1]}, {best[2]} parameters (PGT-Net: {target})", flush=True)
+        print(f"   width of {base} (out={out}): W = {best[1]}, {best[2]} parameters (physics-guided transformer: {target})", flush=True)
     return _WIDTH[key]
 
 
 def _mk(kind, n_pack):
-    if kind == "PGT-Net":
-        return PGTNet(n_pack=n_pack).to(dev)
-    if _is_pgt2(kind):
-        return PGT2Net(n_pack=n_pack, d=_pgt2_dim(n_pack)).to(dev)
+    if kind == "physics-guided transformer":
+        return PhysicsGuidedTransformer(n_pack=n_pack).to(dev)
+    if _is_pp_transformer(kind):
+        return SnippetPhysicsGuidedTransformer(n_pack=n_pack, d=_pp_dim(n_pack)).to(dev)
     base, wide, nll = _spec(kind)
     n_sc = n_pack + len(SHARED)                       # 8 pack + 5 physics features
     out = 2 if nll else 1
@@ -3395,7 +3395,7 @@ def _nll_plain(mu, lv, y):
 
 def _feat(kind, m, d, idx):
     """(embedding z that goes into the head, predicted mean, log-variance / auxiliary term or None)."""
-    if kind == "PGT-Net":
+    if kind == "physics-guided transformer":
         seq = d["seq"][idx]
         B, T, C = seq.shape
         ch, m_sh, m_pk = _masks(d, idx)                                   # NEW: the ablation switches act in training too
@@ -3410,12 +3410,12 @@ def _feat(kind, m, d, idx):
         o = (m.head_lab if ("is_lab" in d and hasattr(m, "head_lab")) else m.head)(z)      # laboratory batches use their own head if the model has one
         mu_ = (o[:, 0] + m.b_lab) if ("is_lab" in d and hasattr(m, "b_lab")) else o[:, 0]   # lab intercept: SHARED head, but a separate offset for laboratory batches
         return z, mu_, o[:, 1].clamp(-6.0, 3.0)
-    if _is_pgt2(kind):
+    if _is_pp_transformer(kind):
         ch, m_sh, m_pk = _masks(d, idx)
         z = m.feat(d["seq"][idx], d["f_sh"][idx], d["f_pk"][idx], ch, m_sh, m_pk)
         o = m.head(z)
         mu_, lv_ = o[:, 0], o[:, 1].clamp(-6.0, 3.0)
-        if kind != "PGT2/noPL":                                                # PINN physics term travels in the "log-variance" slot (as for the PINN baseline)
+        if kind != "PP/noPL":                                                # PINN physics term travels in the "log-variance" slot (as for the PINN baseline)
             lv_ = torch.stack([lv_, _phys_loss(mu_, d["f_sh"][idx], m_sh).expand_as(mu_)], dim=1)
         return z, mu_, lv_
     base, wide, nll = _spec(kind)
@@ -3432,9 +3432,9 @@ def _feat(kind, m, d, idx):
 
 
 def _sup(kind, mu, lv, y):
-    if kind == "PGT-Net":
+    if kind == "physics-guided transformer":
         return _nll(mu, lv, y)
-    if _is_pgt2(kind):
+    if _is_pp_transformer(kind):
         if lv.dim() == 2:
             return _nll(mu, lv[:, 0], y) + PINN_W * lv[:, 1].mean()
         return _nll(mu, lv, y)
@@ -3447,8 +3447,8 @@ def _sup(kind, mu, lv, y):
 
 
 def _predict(kind, m, d, bs=1024):
-    if kind == "PGT-Net" or _is_pgt2(kind):
-        return predict_pgt(m, d)[0]
+    if kind == "physics-guided transformer" or _is_pp_transformer(kind):
+        return predict_transformer(m, d)[0]
     m.eval(); out = []
     with torch.no_grad():
         for a in range(0, len(d["y"]), bs):
@@ -3662,7 +3662,7 @@ def match_lab(lab, pool, X, meta, train_cars, q, n, seed=7):
     return pool[sel]
 
 
-def A(name, kind="PGT-Net", abl=None, use_lab=True, w=1.0, lab_w=1.0, pre=False, cons=0.0, dh=False, lb=False):
+def A(name, kind="physics-guided transformer", abl=None, use_lab=True, w=1.0, lab_w=1.0, pre=False, cons=0.0, dh=False, lb=False):
     """w: CORAL weight.  lab_w: weight of the supervised loss of the laboratory batch.
     pre=True: 'pretrain on the laboratory snippets (epochs//3 epochs), then fine-tune on the labeled field snippets only (lr 3e-4)'.
     cons: weight of the segment-consistency loss (unlabeled vehicles are used through it).
@@ -3784,10 +3784,10 @@ def run_arms(Xs, metas, lab, arms, fracs=(0.07, 0.21, 1.0), n_subsets=15, full_s
                     torch.manual_seed(seed)
                     m = _mk(a["kind"], n_pack)
                     if a["dh"]:
-                        assert a["kind"] == "PGT-Net"
+                        assert a["kind"] == "physics-guided transformer"
                         m.head_lab = nn.Sequential(nn.LayerNorm(64), nn.Linear(64, 2)).to(dev)
                     if a["lb"]:
-                        assert a["kind"] == "PGT-Net"
+                        assert a["kind"] == "physics-guided transformer"
                         m.b_lab = nn.Parameter(torch.zeros(1, device=dev))
                     if a["pre"]:                                          # stage 1: laboratory only; stage 2: labeled field snippets only, smaller step
                         fit_lab(a["kind"], m, W["LTR"], max(1, epochs // 3), bs, seed)
@@ -3834,10 +3834,10 @@ def _exp_defs():
     few = dict(fracs=(0.07, 0.21), n_subsets=5, full_seeds=1)
     E = {}
     E["transfer"] = dict(P=full, arms=[
-        A("PGT field-only, no rho", abl=dict(rho=False), use_lab=False),
-        A("PGT field-only + rho", use_lab=False),
-        A("PGT joint, no CORAL", w=0.0)])
-    # the three baselines trained on the field data ONLY (no laboratory data, no CORAL): the fair partner of "PGT field-only + rho"
+        A("Proposed method field-only, no rho", abl=dict(rho=False), use_lab=False),
+        A("Proposed method field-only + rho", use_lab=False),
+        A("Proposed method joint, no CORAL", w=0.0)])
+    # the three baselines trained on the field data ONLY (no laboratory data, no CORAL): the fair partner of "Proposed method field-only + rho"
     E["fieldbase"] = dict(P=full, arms=[A("CNN-LSTM field-only (MSE)", kind="CNN+LSTM", use_lab=False),
                                         A("CNN field-only (MSE)", kind="CNN", use_lab=False),
                                         A("Transformer + phys. loss field-only (MSE)", kind="PINN", use_lab=False),
@@ -3856,61 +3856,61 @@ def _exp_defs():
         A("no dQ", abl=dict(hide_pk=["dq_n"])),
         A("no dSOC + dQ", abl=dict(hide_pk=["dsoc", "dq_n"])),
         A("no SOC information", abl=dict(hide_pk=["soc_mean", "dsoc"], hide_ch=[CH_NAMES.index("SOC")]))])
-    E["valsens"] = [dict(name="valsens200", P=few, val_off=200, arms=[A("PGT-Net")]),
-                    dict(name="valsens300", P=few, val_off=300, arms=[A("PGT-Net")])]
-    E["qref"] = dict(P=few, qref_mode="labeled", arms=[A("PGT-Net"), A("CNN+LSTM", kind="CNN+LSTM")])
-    # ways to get more out of the laboratory data (all arms are PGT-Net with the same inputs; they are extra rows of the transfer table)
-    E["labsel"] = [dict(name="labsel_ncm", P=full, lab_dom=[1], arms=[A("PGT joint + CORAL, NCM lab only"),
-                                                                      A("PGT joint, no CORAL, NCM lab only", w=0.0)]),
+    E["valsens"] = [dict(name="valsens200", P=few, val_off=200, arms=[A("physics-guided transformer")]),
+                    dict(name="valsens300", P=few, val_off=300, arms=[A("physics-guided transformer")])]
+    E["qref"] = dict(P=few, qref_mode="labeled", arms=[A("physics-guided transformer"), A("CNN+LSTM", kind="CNN+LSTM")])
+    # ways to get more out of the laboratory data (all arms are physics-guided transformer with the same inputs; they are extra rows of the transfer table)
+    E["labsel"] = [dict(name="labsel_ncm", P=full, lab_dom=[1], arms=[A("Proposed method joint + CORAL, NCM lab only"),
+                                                                      A("Proposed method joint, no CORAL, NCM lab only", w=0.0)]),
                    dict(name="labsel_match", P=full, lab_dom=[1], lab_match=True,
-                        arms=[A("PGT joint + CORAL, NCM lab matched to field"),
-                              A("PGT joint, no CORAL, NCM lab matched to field", w=0.0)]),
+                        arms=[A("Proposed method joint + CORAL, NCM lab matched to field"),
+                              A("Proposed method joint, no CORAL, NCM lab matched to field", w=0.0)]),
                    dict(name="labsel_dh", P=full, lab_dom=[1], lab_match=True,
-                        arms=[A("PGT joint + CORAL, own lab head, NCM matched", dh=True),
-                              A("PGT joint, no CORAL, own lab head, NCM matched", w=0.0, dh=True)]),
+                        arms=[A("Proposed method joint + CORAL, own lab head, NCM matched", dh=True),
+                              A("Proposed method joint, no CORAL, own lab head, NCM matched", w=0.0, dh=True)]),
                    dict(name="labsel_dh_all", P=full,
-                        arms=[A("PGT joint + CORAL, own lab head", dh=True),
-                              A("PGT joint, no CORAL, own lab head", w=0.0, dh=True)]),
-                   dict(name="labsel_train", P=full, arms=[A("PGT pretrain lab, fine-tune field", pre=True),
-                                                           A("PGT joint + CORAL, lab loss x0.3", lab_w=0.3),
-                                                           A("PGT joint + CORAL, lab loss x0.1", lab_w=0.1)])]
+                        arms=[A("Proposed method joint + CORAL, own lab head", dh=True),
+                              A("Proposed method joint, no CORAL, own lab head", w=0.0, dh=True)]),
+                   dict(name="labsel_train", P=full, arms=[A("Proposed method pretrain lab, fine-tune field", pre=True),
+                                                           A("Proposed method joint + CORAL, lab loss x0.3", lab_w=0.3),
+                                                           A("Proposed method joint + CORAL, lab loss x0.1", lab_w=0.1)])]
     # very few labels: k sessions of one vehicle (k = 5, 20, 100) -- where the laboratory data could matter most
     fs = dict(fracs=(0.07,), n_subsets=15, full_seeds=1, sess=(5, 20, 100))
-    E["fewsess"] = [dict(name="fewsess", P=fs, arms=[A("PGT field-only, no rho", abl=dict(rho=False), use_lab=False),
-                                                      A("PGT field-only + rho", use_lab=False),
-                                                      A("PGT joint, no CORAL", w=0.0),
-                                                      A("PGT joint + CORAL"),
-                                                      A("PGT joint, no CORAL, own lab head", w=0.0, dh=True)]),
+    E["fewsess"] = [dict(name="fewsess", P=fs, arms=[A("Proposed method field-only, no rho", abl=dict(rho=False), use_lab=False),
+                                                      A("Proposed method field-only + rho", use_lab=False),
+                                                      A("Proposed method joint, no CORAL", w=0.0),
+                                                      A("Proposed method joint + CORAL"),
+                                                      A("Proposed method joint, no CORAL, own lab head", w=0.0, dh=True)]),
                     dict(name="fewsess_match", P=fs, lab_dom=[1], lab_match=True,
-                         arms=[A("PGT joint, no CORAL, NCM lab matched to field", w=0.0),
-                               A("PGT joint + CORAL, NCM lab matched to field")])]
+                         arms=[A("Proposed method joint, no CORAL, NCM lab matched to field", w=0.0),
+                               A("Proposed method joint + CORAL, NCM lab matched to field")])]
     # RANGE EXTRAPOLATION: the test vehicles are the most aged ones (lowest capacity), the training vehicles are younger.  The laboratory cells cover the whole SOH range,
     # so this is the situation in which source-domain data could add something that the field training labels do not contain.
-    E["extrap"] = dict(P=full, split_mode="extrap", lab_dom=[1], arms=[A("PGT field-only, no rho", abl=dict(rho=False), use_lab=False),
-                                                           A("PGT field-only + rho", use_lab=False),
-                                                           A("PGT joint, no CORAL", w=0.0),
-                                                           A("PGT joint + CORAL"),
-                                                           A("PGT joint, no CORAL, own lab head", w=0.0, dh=True)])
+    E["extrap"] = dict(P=full, split_mode="extrap", lab_dom=[1], arms=[A("Proposed method field-only, no rho", abl=dict(rho=False), use_lab=False),
+                                                           A("Proposed method field-only + rho", use_lab=False),
+                                                           A("Proposed method joint, no CORAL", w=0.0),
+                                                           A("Proposed method joint + CORAL"),
+                                                           A("Proposed method joint, no CORAL, own lab head", w=0.0, dh=True)])
     # LAB INTERCEPT: the laboratory data may give the SLOPE (how the features change with SOH over the whole range), the field only the OFFSET.
     # One shared head + one extra learned offset for the laboratory batches (the old 'own head' arms separate slope AND offset; the plain joint arms share both).
-    E["labbias"] = [dict(name="labbias_ncm", P=full, lab_dom=[1], arms=[A("PGT joint, no CORAL, NCM lab only, lab intercept", w=0.0, lb=True)])]
+    E["labbias"] = [dict(name="labbias_ncm", P=full, lab_dom=[1], arms=[A("Proposed method joint, no CORAL, NCM lab only, lab intercept", w=0.0, lb=True)])]
     # FIELD REFERENCE: rho built from the median slope of the (unlabeled) training vehicles instead of the laboratory healthy curve.
-    # Controls are the arms "PGT field-only + rho" / "PGT field-only, no rho" of the job "transfer" (same splits, same label subsets, same seeds).
-    E["fieldref"] = dict(P=full, ref_src="field", lab_dom=[1], arms=[A("PGT field-only + rho (field reference)", use_lab=False),
-                                                         A("PGT joint + CORAL (field reference)"),
-                                                         A("PGT joint, no CORAL (field reference)", w=0.0)])
+    # Controls are the arms "Proposed method field-only + rho" / "Proposed method field-only, no rho" of the job "transfer" (same splits, same label subsets, same seeds).
+    E["fieldref"] = dict(P=full, ref_src="field", lab_dom=[1], arms=[A("Proposed method field-only + rho (field reference)", use_lab=False),
+                                                         A("Proposed method joint + CORAL (field reference)"),
+                                                         A("Proposed method joint, no CORAL (field reference)", w=0.0)])
     # unlabeled training vehicles used through a segment-consistency loss (instead of / next to the laboratory data)
-    E["consist"] = dict(P=dict(fracs=(0.07,), n_subsets=15, full_seeds=1), arms=[A("PGT field-only + consistency", use_lab=False, cons=1.0),
-                                      A("PGT field-only + consistency x0.3", use_lab=False, cons=0.3),
-                                      A("PGT joint + CORAL + consistency", cons=1.0)])
+    E["consist"] = dict(P=dict(fracs=(0.07,), n_subsets=15, full_seeds=1), arms=[A("Proposed method field-only + consistency", use_lab=False, cons=1.0),
+                                      A("Proposed method field-only + consistency x0.3", use_lab=False, cons=0.3),
+                                      A("Proposed method joint + CORAL + consistency", cons=1.0)])
     return E
 
 
 
 # =====================================================================================
-# 7. PGT-Net ON THE TWO EV DATASETS (ds1, ds2)          [this part replaces the old run_revision]
+# 7. physics-guided transformer ON THE TWO EV DATASETS (ds1, ds2)          [this part replaces the old run_revision]
 # =====================================================================================
-# QUESTION: on two large vehicle fleets, does laboratory knowledge help PGT-Net, and how does that depend on the number of labeled vehicles?
+# QUESTION: on two large vehicle fleets, does laboratory knowledge help physics-guided transformer, and how does that depend on the number of labeled vehicles?
 #
 # PROTOCOL (fixed before the run; nothing below is changed after seeing results)
 #   * Each dataset is analysed ALONE (own vehicle split 70 / 15 / 15 %, own Q_ref = 95th percentile of the labels of its training vehicles).
@@ -3919,12 +3919,12 @@ def _exp_defs():
 #     fraction (at least one).  k < all: random vehicle subsets (15, 10, 5, 3 runs for k = 1, 3, 10, 30); "all": 3 seeds.
 #     Within one run all arms use the same vehicles, the same validation vehicles and the same seed (paired comparison).
 #   * Laboratory data: NCM cells only (laboratory healthy slope curve, rho, laboratory batches).
-#   * Arms (all PGT-Net, same size, same inputs, NO CORAL anywhere):
-#       "PGT field-only, no rho"                   no laboratory knowledge at all
-#       "PGT field-only + rho"                     laboratory healthy curve enters as the input rho (no laboratory training data)
-#       "PGT joint, no CORAL"                      + laboratory snippets as extra supervised batches
-#       "PGT lab-pretrain, fine-tune on field"     laboratory weights as initialization
-#       "PGT field-only + consistency"             no laboratory knowledge; unlabeled structure of the field data (same session -> same SOH)
+#   * Arms (all physics-guided transformer, same size, same inputs, NO CORAL anywhere):
+#       "Proposed method field-only, no rho"                   no laboratory knowledge at all
+#       "Proposed method field-only + rho"                     laboratory healthy curve enters as the input rho (no laboratory training data)
+#       "Proposed method joint, no CORAL"                      + laboratory snippets as extra supervised batches
+#       "Proposed method lab-pretrain, fine-tune on field"     laboratory weights as initialization
+#       "Proposed method field-only + consistency"             no laboratory knowledge; unlabeled structure of the field data (same session -> same SOH)
 #     plus, computed without any network from the stored inputs:
 #       "lab law + 1 number"                           SOH = rho^(1/s_lab) * c, c = median(true / law) over the labeled training sessions
 #   * Two levels are reported SEPARATELY:  snippet level (every test snippet, as in the main comparison) and session level (the predictions of the
@@ -3933,16 +3933,16 @@ def _exp_defs():
 #   * RULE: arm A is better than arm B in a split if the session-level RMSE of A is lower by >= 0.05 points in >= 60 % of the paired runs.
 #     A comparison counts as established only if it holds in >= 3 splits (needs SPLITS=100,101,102 or more).  All numbers are printed anyway.
 #
-# DEFAULT (what is run unless you change the environment): ONLY the plain PGT-Net ("PGT field-only + rho" = PGT-Net as in the paper: waveform + physics tokens
+# DEFAULT (what is run unless you change the environment): ONLY the plain physics-guided transformer ("Proposed method field-only + rho" = physics-guided transformer as in the paper: waveform + physics tokens
 # + pack tokens, trained on the labeled field vehicles), all labeled training vehicles, 3 seeds.  The other arms / budgets stay in the file but are OFF:
 #   ARMS="nr,r,j,pt,cs"   KS="1,3,10,30,all"   LAW=1   switch them on later.
 #
 # HOW TO RUN (on the GPU server)
 #   1. Make sure ./data/ev_cache (ds1_X.npy, ds1_meta.csv, ds2_X.npy, ds2_meta.csv) and ./data/tju_snippets.npz exist.
-#   2. Paste this WHOLE file into ONE cell.  FIRST a short check:   os.environ["QUICK"] = "1"   (1 epoch, only the plain PGT-Net, all vehicles).
+#   2. Paste this WHOLE file into ONE cell.  FIRST a short check:   os.environ["QUICK"] = "1"   (1 epoch, only the plain physics-guided transformer, all vehicles).
 #   3. Then the real run (QUICK = 0).  SPLITS=100 first (both datasets); more splits later:  os.environ["SPLITS"] = "100,101,102".
-#   4. Every finished run is saved at once to ./outputs/evpgt_ds<d>_s<split>.pkl.  Run the cell again to resume after any interruption.
-#   5. REPORT_ONLY=1 only prints the tables from the saved files (CPU, seconds).  Summary table: ./outputs/evpgt_summary.csv.
+#   4. Every finished run is saved at once to ./outputs/ev_transformer_ds<d>_s<split>.pkl.  Run the cell again to resume after any interruption.
+#   5. REPORT_ONLY=1 only prints the tables from the saved files (CPU, seconds).  Summary table: ./outputs/ev_transformer_summary.csv.
 # =====================================================================================
 DATASETS = tuple(int(x) for x in os.environ.get("DATASETS", "1,2").split(","))
 KS_ALL = tuple("all" if t == "all" else int(t) for t in os.environ.get("KS", "all").split(","))
@@ -3950,15 +3950,15 @@ N_SUB = {1: 15, 3: 10, 10: 5, 30: 3, "all": 3}                         # runs pe
 REPORT_ONLY = os.environ.get("REPORT_ONLY", "0") == "1"
 LAW_ROW = os.environ.get("LAW", "0") == "1"                              # the "lab law + 1 number" reference row (off by default)
 USE_MIL = os.environ.get("MILEAGE", "0") == "1"                          # 1 = the accumulated MILEAGE is one more pack token of the network (field only; the laboratory has none)
-SUF = "_mil" if USE_MIL else ""                                            # file name suffix: evpgt_ds<d>_s<split>_mil.pkl
+SUF = "_mil" if USE_MIL else ""                                            # file name suffix: ev_transformer_ds<d>_s<split>_mil.pkl
 OUT_DIR = os.environ.get("OUT_DIR", "./outputs")
-ARM_DEFS = {"nr": A("PGT field-only, no rho", abl=dict(rho=False), use_lab=False),
-            "r": A("PGT field-only + rho", use_lab=False),
-            "j": A("PGT joint, no CORAL", w=0.0),
-            "pt": A("PGT lab-pretrain, fine-tune on field", pre=True),
-            "cs": A("PGT field-only + consistency", use_lab=False, cons=1.0),
-            # other architectures (ARCHITECTURE COMPARISON).  Same inputs as "PGT field-only + rho" (7-channel snippet + 8 pack features (+ mileage) + the 5 physics
-            # features incl. rho), same Gaussian-NLL loss, same budgets / splits / validation / early stopping, width scaled to about the 73 922 parameters of PGT-Net.
+ARM_DEFS = {"nr": A("Proposed method field-only, no rho", abl=dict(rho=False), use_lab=False),
+            "r": A("Proposed method field-only + rho", use_lab=False),
+            "j": A("Proposed method joint, no CORAL", w=0.0),
+            "pt": A("Proposed method lab-pretrain, fine-tune on field", pre=True),
+            "cs": A("Proposed method field-only + consistency", use_lab=False, cons=1.0),
+            # other architectures (ARCHITECTURE COMPARISON).  Same inputs as "Proposed method field-only + rho" (7-channel snippet + 8 pack features (+ mileage) + the 5 physics
+            # features incl. rho), same Gaussian-NLL loss, same budgets / splits / validation / early stopping, width scaled to about the 73 922 parameters of physics-guided transformer.
             # PINN = Transformer encoder + physics loss (1 - Pearson(prediction, rho), weight PINN_W).  "_pt" = lab-pretrain, then fine-tune (same recipe as "pt").
             "cl": A("CNN+LSTM field-only", kind="CNN+LSTM/NLL+W", use_lab=False),
             "cn": A("CNN field-only", kind="CNN/NLL+W", use_lab=False),
@@ -3966,10 +3966,10 @@ ARM_DEFS = {"nr": A("PGT field-only, no rho", abl=dict(rho=False), use_lab=False
             "cl_pt": A("CNN+LSTM lab-pretrain, fine-tune on field", kind="CNN+LSTM/NLL+W", pre=True),
             "cn_pt": A("CNN lab-pretrain, fine-tune on field", kind="CNN/NLL+W", pre=True),
             "pn_pt": A("PINN lab-pretrain, fine-tune on field", kind="PINN/NLL+W", pre=True),
-            # PGT-PINN (tokens + PINN-style time Transformer + physics loss), see PGT2Net.  pp = with physics loss, ppn = without, pp_pt = with physics loss and lab-pretraining.
-            "pp": A("PGT-PINN field-only", kind="PGT2", use_lab=False),
-            "ppn": A("PGT-PINN field-only, no physics loss", kind="PGT2/noPL", use_lab=False),
-            "pp_pt": A("PGT-PINN lab-pretrain, fine-tune on field", kind="PGT2", pre=True)}
+            # physics-regularized transformer (tokens + PINN-style time Transformer + physics loss), see SnippetPhysicsGuidedTransformer.  pp = with physics loss, ppn = without, pp_pt = with physics loss and lab-pretraining.
+            "pp": A("physics-regularized transformer field-only", kind="PP", use_lab=False),
+            "ppn": A("physics-regularized transformer field-only, no physics loss", kind="PP/noPL", use_lab=False),
+            "pp_pt": A("physics-regularized transformer lab-pretrain, fine-tune on field", kind="PP", pre=True)}
 ARM_SEL = [a for a in os.environ.get("ARMS", "r").split(",") if a]
 MIN_SEG_EV, THR_EV, FRAC_EV, SOH_LAB_RANGE_EV = 3, 0.05, 0.60, (0.86, 1.00)
 
@@ -3998,7 +3998,7 @@ def _rho_arrays(C, d, ref):
     return out["te"], out["tr"]
 
 
-def run_ev_pgt(d, X, meta, lab, arm_keys, ks, split_seed, epochs, path, bs=512, patience=5, n_lab=100000, stride=1, val_off=100, seed0=42, lab_dom=(1,), use_mileage=False):
+def run_ev_transformer(d, X, meta, lab, arm_keys, ks, split_seed, epochs, path, bs=512, patience=5, n_lab=100000, stride=1, val_off=100, seed0=42, lab_dom=(1,), use_mileage=False):
     """One dataset, one split, all budgets in ks and all arms.  Every finished (budget, run) is written to `path` (atomic), a rerun resumes.
     A rerun with MORE arms or MORE budgets only adds the missing runs (the finished ones are kept).
     use_mileage=True: the accumulated mileage (meta.mileage / 1e5, standardized with the training vehicles) is one more pack token of the network
@@ -4122,6 +4122,26 @@ def _sess_mean(codes, n, valid, vals):
         return nv, sm / nv
 
 
+def canonical_method_name(name):
+    """Map previously saved arm labels to the current manuscript terminology."""
+    name = str(name)
+    transfer_suffix = " lab-pretrain, fine-tune on field"
+    if name.endswith(transfer_suffix):
+        if "PINN" in name or name.startswith("physics-regularized"):
+            return "physics-regularized transformer" + transfer_suffix
+        return "Proposed method" + transfer_suffix
+    for suffix in (
+        " field-only, no rho",
+        " field-only + rho",
+        " field-only, no physics tokens",
+        " field-only, no pack tokens",
+        " field-only, no waveform tokens",
+    ):
+        if name.endswith(suffix):
+            return "Proposed method" + suffix
+    return name
+
+
 def evaluate_state(state):
     """Per run and arm: snippet RMSE (all test snippets), session RMSE (sessions with >= 3 valid snippets) in SOH points (100 x fraction)."""
     c = state["common"]
@@ -4147,7 +4167,7 @@ def evaluate_state(state):
         for name, P in u["P"].items():
             P = P.astype(np.float64)
             _, p_s = _sess_mean(codes, n, ib, P)
-            rows.append(dict(k=k, run=sub, arm=name, snip=100 * float(np.sqrt(np.mean((P - y) ** 2))), sess=100 * float(np.sqrt(np.mean((p_s[use] - y_s[use]) ** 2)))))
+            rows.append(dict(k=k, run=sub, arm=canonical_method_name(name), snip=100 * float(np.sqrt(np.mean((P - y) ** 2))), sess=100 * float(np.sqrt(np.mean((p_s[use] - y_s[use]) ** 2)))))
         if not LAW_ROW:
             continue
         pl = cc * law_te
@@ -4155,16 +4175,16 @@ def evaluate_state(state):
     return pd.DataFrame(rows), dict(n_sessions=int(use.sum()), n_sessions_all=int(n), cover_snippets=float(use[codes].mean()), n_test_snippets=int(len(y)))
 
 
-PAIRS_EV = [("PGT field-only + rho", "PGT field-only, no rho", "lab healthy curve as input (rho)"),
-            ("PGT joint, no CORAL", "PGT field-only + rho", "laboratory snippets as extra training batches"),
-            ("PGT lab-pretrain, fine-tune on field", "PGT field-only + rho", "laboratory weights as initialization"),
-            ("PGT field-only + consistency", "PGT field-only + rho", "consistency loss (no laboratory knowledge)"),
-            ("PGT lab-pretrain, fine-tune on field", "PGT field-only, no rho", "laboratory weights as initialization vs no laboratory knowledge"),
-            ("PGT field-only + rho + mileage", "PGT field-only, no rho + mileage", "[mileage runs] lab healthy curve as input (rho)"),
-            ("PGT lab-pretrain, fine-tune on field + mileage", "PGT field-only, no rho + mileage", "[mileage runs] laboratory weights as initialization vs no laboratory knowledge"),
-            ("PGT lab-pretrain, fine-tune on field + mileage", "PGT field-only + rho + mileage", "[mileage runs] laboratory weights as initialization"),
-            ("lab law + 1 number", "PGT field-only, no rho", "laboratory law + 1 number vs network without laboratory knowledge"),
-            ("lab law + 1 number", "PGT field-only + rho", "laboratory law + 1 number vs network with rho")]
+PAIRS_EV = [("Proposed method field-only + rho", "Proposed method field-only, no rho", "lab healthy curve as input (rho)"),
+            ("Proposed method joint, no CORAL", "Proposed method field-only + rho", "laboratory snippets as extra training batches"),
+            ("Proposed method lab-pretrain, fine-tune on field", "Proposed method field-only + rho", "laboratory weights as initialization"),
+            ("Proposed method field-only + consistency", "Proposed method field-only + rho", "consistency loss (no laboratory knowledge)"),
+            ("Proposed method lab-pretrain, fine-tune on field", "Proposed method field-only, no rho", "laboratory weights as initialization vs no laboratory knowledge"),
+            ("Proposed method field-only + rho + mileage", "Proposed method field-only, no rho + mileage", "[mileage runs] lab healthy curve as input (rho)"),
+            ("Proposed method lab-pretrain, fine-tune on field + mileage", "Proposed method field-only, no rho + mileage", "[mileage runs] laboratory weights as initialization vs no laboratory knowledge"),
+            ("Proposed method lab-pretrain, fine-tune on field + mileage", "Proposed method field-only + rho + mileage", "[mileage runs] laboratory weights as initialization"),
+            ("lab law + 1 number", "Proposed method field-only, no rho", "laboratory law + 1 number vs network without laboratory knowledge"),
+            ("lab law + 1 number", "Proposed method field-only + rho", "laboratory law + 1 number vs network with rho")]
 
 
 def report_ev(split_filter=None, quiet=False):
@@ -4172,9 +4192,12 @@ def report_ev(split_filter=None, quiet=False):
     for d in DATASETS:
         evs = {}
         for s in (split_filter or SPLITS_R):
-            p = f"{OUT_DIR}/evpgt_ds{d}_s{s}{SUF}{'_quick' if QUICK else ''}.pkl"
-            if os.path.exists(p):
-                evs[s] = pickle.load(open(p, "rb"))
+            p = f"{OUT_DIR}/ev_transformer_ds{d}_s{s}{SUF}{'_quick' if QUICK else ''}.pkl"
+            paths = [p] if os.path.exists(p) else sorted(glob.glob(
+                f"{OUT_DIR}/ev*_ds{d}_s{s}{SUF}{'_quick' if QUICK else ''}.pkl"
+            ))
+            if paths:
+                evs[s] = pickle.load(open(paths[0], "rb"))
         if not evs:
             print(f"\nds{d}: no saved file found, skipped"); continue
         for s, st in evs.items():
@@ -4237,8 +4260,8 @@ def report_ev(split_filter=None, quiet=False):
                     n_ok = sum(v.values())
                     print(f"     k={str(k):>3s} | {A_[:36]:36s} vs {B_[:26]:26s} | {n_ok}/{len(v)} splits -> {'ESTABLISHED' if n_ok >= 3 else 'not established'}")
     if summ:
-        pd.DataFrame(summ).to_csv(f"{OUT_DIR}/evpgt_summary{SUF}.csv", index=False)
-        print(f"\nsummary table written to {OUT_DIR}/evpgt_summary{SUF}.csv")
+        pd.DataFrame(summ).to_csv(f"{OUT_DIR}/ev_transformer_summary{SUF}.csv", index=False)
+        print(f"\nsummary table written to {OUT_DIR}/ev_transformer_summary{SUF}.csv")
 
 
 def main_ev():
@@ -4252,9 +4275,9 @@ def main_ev():
             X, meta = load_ev(EV_DIR, d)
             print(f"\n################ ds{d} | split {s} | {len(meta.car.unique())} vehicles, {int((meta.capacity > 0).sum())} labeled snippets "
                   f"({meta.attrs.get('n_removed_labels', 0)} labels outside {CAP_MIN}-{CAP_MAX} Ah removed) | arms {ARM_SEL} | budgets {list(ks)} ################", flush=True)
-            path = f"{OUT_DIR}/evpgt_ds{d}_s{s}{SUF}{'_quick' if QUICK else ''}.pkl"
+            path = f"{OUT_DIR}/ev_transformer_ds{d}_s{s}{SUF}{'_quick' if QUICK else ''}.pkl"
             t0 = time.time()
-            run_ev_pgt(d, X, meta, lab_, ARM_SEL, ks, s, (1 if QUICK else 20), path, use_mileage=USE_MIL)
+            run_ev_transformer(d, X, meta, lab_, ARM_SEL, ks, s, (1 if QUICK else 20), path, use_mileage=USE_MIL)
             print(f"ds{d} split {s} finished in {(time.time() - t0) / 3600:.2f} h  ->  {path}", flush=True)
             del X
         report_ev(split_filter=(s,))

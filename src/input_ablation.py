@@ -1,6 +1,6 @@
-"""PGT-Net input-token group ablation."""
+"""physics-guided transformer input-token group ablation."""
 
-# ==================== PGT input-component ablation — FULL RUN ====================
+# ==================== Proposed method input-component ablation — FULL RUN ====================
 # Is cell ma kuch change nahi karna — bas paste kar ke run kar dein.
 # 3 naye arms (no physics / no pack / no waveform) train honge; Full (r) aur No-rho (nr)
 # purani _nr_r_pt.pkl files sy reuse honge. Khatam hone par D1/D2 tables khud print hongi.
@@ -12,9 +12,9 @@ ABL_SUF = "_ablation_inputs"
 ABL_ARMS = ["nophys", "nopack", "nowave"]
 
 ARM_DEFS.update({
-    "nophys": A("PGT field-only, no physics tokens",  abl=dict(phys=False), use_lab=False),
-    "nopack": A("PGT field-only, no pack tokens",     abl=dict(pack=False), use_lab=False),
-    "nowave": A("PGT field-only, no waveform tokens", abl=dict(chan=False), use_lab=False),
+    "nophys": A("Proposed method field-only, no physics tokens",  abl=dict(phys=False), use_lab=False),
+    "nopack": A("Proposed method field-only, no pack tokens",     abl=dict(pack=False), use_lab=False),
+    "nowave": A("Proposed method field-only, no waveform tokens", abl=dict(chan=False), use_lab=False),
 })
 
 DATASETS_ABL, SPLITS_ABL = (1, 2), (100, 103)
@@ -30,36 +30,41 @@ def run_ablation():
     for s in (SPLITS_ABL[:1] if QUICK else SPLITS_ABL):
         for d in DATASETS_ABL:
             X, meta = load_ev(EV_DIR, d)
-            path = f"{OUT_DIR_ABL}/evpgt_ds{d}_s{s}{ABL_SUF}{'_quick' if QUICK else ''}.pkl"
+            path = f"{OUT_DIR_ABL}/ev_transformer_ds{d}_s{s}{ABL_SUF}{'_quick' if QUICK else ''}.pkl"
             print(f"\n#### ablation ds{d} | split {s} | arms {ABL_ARMS} | budgets {list(ks)} -> {path}", flush=True)
             t0 = time.time()
-            run_ev_pgt(d, X, meta, lab_, ABL_ARMS, ks, s, (1 if QUICK else 20), path, use_mileage=False)
+            run_ev_transformer(d, X, meta, lab_, ABL_ARMS, ks, s, (1 if QUICK else 20), path, use_mileage=False)
             print(f"ds{d} split {s} finished in {(time.time() - t0) / 3600:.2f} h", flush=True)
             del X
 
 
-FULL = "PGT field-only + rho"
-ORDER = [(FULL,                                "Full PGT (all inputs)"),
-         ("PGT field-only, no rho",            "No rho token"),
-         ("PGT field-only, no physics tokens", "No physics tokens"),
-         ("PGT field-only, no pack tokens",    "No pack tokens"),
-         ("PGT field-only, no waveform tokens","No waveform tokens")]
+FULL = "Proposed method field-only + rho"
+ORDER = [(FULL,                                "Full Proposed method (all inputs)"),
+         ("Proposed method field-only, no rho",            "No rho token"),
+         ("Proposed method field-only, no physics tokens", "No physics tokens"),
+         ("Proposed method field-only, no pack tokens",    "No pack tokens"),
+         ("Proposed method field-only, no waveform tokens","No waveform tokens")]
 
 
 def report_ablation():
     frames = []
     for d in DATASETS_ABL:
         for s in SPLITS_ABL:
-            jobs = [(f"{OUT_DIR_ABL}/evpgt_ds{d}_s{s}.pkl", {FULL, "PGT field-only, no rho"}),
-                    (f"{OUT_DIR_ABL}/evpgt_ds{d}_s{s}_nr_r_pt.pkl", {FULL, "PGT field-only, no rho"}),
-                    (f"{OUT_DIR_ABL}/evpgt_ds{d}_s{s}{ABL_SUF}.pkl", {n for n, _ in ORDER[2:]})]
+            jobs = [(f"{OUT_DIR_ABL}/ev_transformer_ds{d}_s{s}.pkl", {FULL, "Proposed method field-only, no rho"}),
+                    (f"{OUT_DIR_ABL}/ev_transformer_ds{d}_s{s}_nr_r_pt.pkl", {FULL, "Proposed method field-only, no rho"}),
+                    (f"{OUT_DIR_ABL}/ev_transformer_ds{d}_s{s}{ABL_SUF}.pkl", {n for n, _ in ORDER[2:]})]
             for p, keep in jobs:
-                if not os.path.exists(p):
+                import glob
+                paths = [p] if os.path.exists(p) else sorted(glob.glob(
+                    os.path.join(os.path.dirname(p), os.path.basename(p).replace("ev_transformer_", "ev*_"))
+                ))
+                if not paths:
                     print(f"  [missing] {p}"); continue
-                df_, _ = evaluate_state(pickle.load(open(p, "rb")))
-                df_ = df_[df_.arm.isin(keep)].copy()
-                df_["ds"], df_["split"] = d, s
-                frames.append(df_)
+                for path in paths:
+                    df_, _ = evaluate_state(pickle.load(open(path, "rb")))
+                    df_ = df_[df_.arm.isin(keep)].copy()
+                    df_["ds"], df_["split"] = d, s
+                    frames.append(df_)
     if not frames:
         print("no result files found"); return None
     df = pd.concat(frames, ignore_index=True).drop_duplicates(

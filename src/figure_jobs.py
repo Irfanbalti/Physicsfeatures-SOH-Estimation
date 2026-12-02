@@ -111,7 +111,7 @@ def make_ablation_figure():
         raise SystemExit("pehle CELL 0 chalao (setup + data load), phir ye cell chalao")
 
     def _full_arm():
-        """ablation ka reference = r arm (paper ki ablation table ka 'Full PGT-Net' r ke values hai).
+        """ablation ka reference = r arm (paper ki ablation table ka 'Full physics-guided transformer' r ke values hai).
         pp ko reference NAHI banana -- pp alag run se ho sakta hai, pairing ghalat ho jati hai."""
         for a in (R, PP, PT):
             if have(a):

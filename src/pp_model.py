@@ -1,10 +1,10 @@
-"""PP/PGT2 snippet encoder and physics-regularized training hooks."""
+"""PP snippet encoder and physics-regularized training hooks."""
 
 # =============================================================================
-# PP/PGT2 COMPATIBILITY BLOCK
+# PP COMPATIBILITY BLOCK
 # Run once after the original notebook and before run_pp_controlled().
 # =============================================================================
-class PGT2Net(nn.Module):
+class SnippetPhysicsGuidedTransformer(nn.Module):
     def __init__(
         self,
         n_ch=7,
@@ -116,19 +116,19 @@ class PGT2Net(nn.Module):
         return o[:, 0], o[:, 1].clamp(-6.0, 3.0)
 
 
-def _is_pgt2(kind):
-    return kind.startswith("PGT2")
+def _is_pp_transformer(kind):
+    return kind.startswith("PP")
 
 
-_PGT2_DIM_CACHE = {}
+_PP_DIM_CACHE = {}
 
 
-def _pgt2_dim(n_pack, target=73922):
-    if n_pack not in _PGT2_DIM_CACHE:
+def _pp_dim(n_pack, target=73922):
+    if n_pack not in _PP_DIM_CACHE:
         best = None
 
         for dd in range(32, 129, 4):
-            model = PGT2Net(n_pack=n_pack, d=dd)
+            model = SnippetPhysicsGuidedTransformer(n_pack=n_pack, d=dd)
             n_params = sum(
                 p.numel() for p in model.parameters()
             )
@@ -139,15 +139,15 @@ def _pgt2_dim(n_pack, target=73922):
 
             del model
 
-        _PGT2_DIM_CACHE[n_pack] = best[1]
+        _PP_DIM_CACHE[n_pack] = best[1]
 
         print(
-            f"PGT2: n_pack={n_pack}, "
+            f"PP: n_pack={n_pack}, "
             f"d={best[1]}, parameters={best[2]}",
             flush=True,
         )
 
-    return _PGT2_DIM_CACHE[n_pack]
+    return _PP_DIM_CACHE[n_pack]
 
 
 if "PINN_W" not in globals():
@@ -190,17 +190,17 @@ if "_PP_BASE_PREDICT" not in globals():
 
 
 def _mk(kind, n_pack):
-    if _is_pgt2(kind):
-        return PGT2Net(
+    if _is_pp_transformer(kind):
+        return SnippetPhysicsGuidedTransformer(
             n_pack=n_pack,
-            d=_pgt2_dim(n_pack),
+            d=_pp_dim(n_pack),
         ).to(dev)
 
     return _PP_BASE_MK(kind, n_pack)
 
 
 def _feat(kind, m, d, idx):
-    if not _is_pgt2(kind):
+    if not _is_pp_transformer(kind):
         return _PP_BASE_FEAT(kind, m, d, idx)
 
     ch, m_sh, m_pk = _masks(d, idx)
@@ -218,7 +218,7 @@ def _feat(kind, m, d, idx):
     mu = o[:, 0]
     lv = o[:, 1].clamp(-6.0, 3.0)
 
-    if kind != "PGT2/noPL":
+    if kind != "PP/noPL":
         physics = _phys_loss(
             mu,
             d["f_sh"][idx],
@@ -231,7 +231,7 @@ def _feat(kind, m, d, idx):
 
 
 def _sup(kind, mu, lv, y):
-    if not _is_pgt2(kind):
+    if not _is_pp_transformer(kind):
         return _PP_BASE_SUP(kind, mu, lv, y)
 
     if lv.dim() == 2:
@@ -244,7 +244,7 @@ def _sup(kind, mu, lv, y):
 
 
 def _predict(kind, m, d, bs=1024):
-    if _is_pgt2(kind):
-        return predict_pgt(m, d, bs=bs)[0]
+    if _is_pp_transformer(kind):
+        return predict_transformer(m, d, bs=bs)[0]
 
     return _PP_BASE_PREDICT(kind, m, d)

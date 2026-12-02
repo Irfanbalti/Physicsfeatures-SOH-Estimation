@@ -32,4 +32,4 @@ The original raw-record reader and final full-cache builder were recovered from 
 
 `LAB_NPZ` points to `tju_snippets.npz`. The loader uses arrays including `V`, `I`, `y`, `yfull`, `cell`, `cycle`, `temp`, `crate`, `qref`, `domain`, and `qnom`. Domain `1` denotes the NCM cells used in the reported experiments.
 
-The original `build_tju(folder, domain_id, q_nom_ah, ...)` and `concat_lab(parts)` functions are preserved in `src/pgt_net.py`. Their exact three-subset invocation and `np.savez_compressed(..., **lab)` serialization were recovered and are exposed by `python run_experiments.py prepare-lab-cache`; configure `TJU_DIR` and `LAB_NPZ` first.
+The original `build_tju(folder, domain_id, q_nom_ah, ...)` and `concat_lab(parts)` functions are preserved in `src/physics_guided_transformer.py`. Their exact three-subset invocation and `np.savez_compressed(..., **lab)` serialization were recovered and are exposed by `python run_experiments.py prepare-lab-cache`; configure `TJU_DIR` and `LAB_NPZ` first.

@@ -1,8 +1,10 @@
-# PGT-Net / PP for EV Battery-Pack SOH Estimation
+# Physics-Guided Laboratory-to-Field Transfer Learning for EV Battery-Pack SOH Estimation
 
-Reproduction source for **“From laboratory cells to electric vehicle battery packs: State-of-health estimation with physics-guided features and transfer learning.”**
+Reproduction source for **“Physics-Guided Laboratory-to-Field Transfer Learning for Electric Vehicle Battery Pack State-of-Health Estimation Under Sparse Vehicle Labels.”**
 
-The repository consolidates the supplied PGT-Net/PP training code, controlled experiments, restricted-supervision analyses, operating-condition analysis, and separate-panel paper figures. It does not contain altered predictions, embedded paper metrics, trained weights, or raw datasets.
+Public repository: <https://github.com/Irfanbalti/Physicsfeatures-SOH-Estimation>
+
+The repository consolidates the supplied physics-guided transformer/PP training code, controlled experiments, restricted-supervision analyses, operating-condition analysis, and separate-panel paper figures. It does not contain altered predictions, embedded paper metrics, trained weights, or raw datasets.
 
 ## Source recovery status
 
@@ -21,11 +23,11 @@ All available paper-related components are exposed through the commands below. S
 ├── EXPERIMENTS.md
 └── src/
     ├── prepare_data.py            # Recovered raw EVBattery and Tongji cache generation
-    ├── pgt_net.py                 # Cached-data pipeline, PGT-Net/PP, training, evaluation
+    ├── physics_guided_transformer.py # Cached-data pipeline, models, training, evaluation
     ├── literature_baselines.py    # Recovered GCNN/GPR training and evaluation
     ├── input_ablation.py          # Waveform/physics/pack token-group ablation
     ├── controlled_ablations.py    # Base 2x2, PP controlled arms, input removal
-    ├── pp_model.py                # PP/PGT2 compatibility implementation
+    ├── pp_model.py                # PP compatibility implementation
     ├── restricted_supervision.py  # Exhaustive and strict one-vehicle protocols
     ├── result_tables.py           # Saved-state RMSE/MAE tables
     ├── analysis_outputs.py        # Restricted-supervision and stratified CSV outputs
@@ -34,7 +36,7 @@ All available paper-related components are exposed through the commands below. S
     └── diagnostics.py             # Corrected PP trajectories and signed errors
 ```
 
-The source files share one runtime namespace because the original numerical implementation was notebook-based. `run_experiments.py` preserves those dependencies without executing training on import.
+The source files share one runtime namespace because the original numerical implementation was notebook-based. `run_experiments.py` preserves those dependencies without executing training on import. New runs use `ev_transformer_*` artifact names. Saved-result readers also accept previously generated local `ev*` states and normalize earlier arm labels, so existing predictions do not need to be retrained or migrated.
 
 ## Installation
 

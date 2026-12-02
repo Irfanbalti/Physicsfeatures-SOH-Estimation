@@ -1,6 +1,6 @@
 """Controlled physics/pretraining and input-removal experiments."""
 
-# Controlled experiments for the consolidated PGT-Net/PP workflow.
+# Controlled experiments for the consolidated physics-guided transformer/PP workflow.
 # Importing these definitions does not start training or alter saved results.
 
 import os
@@ -30,7 +30,7 @@ def load_lab_and_field(d):
     return lab, X, meta
 
 
-def _make_arm(name, kind="PGT-Net", abl=None, use_lab=True, w=1.0,
+def _make_arm(name, kind="physics-guided transformer", abl=None, use_lab=True, w=1.0,
                lab_w=1.0, pre=False, cons=0.0, dh=False, lb=False):
     """Local arm factory; independent of any notebook variable named A."""
     return dict(
@@ -42,13 +42,13 @@ def _make_arm(name, kind="PGT-Net", abl=None, use_lab=True, w=1.0,
 # Controlled PP arms: only laboratory pretraining and/or physics loss change.
 ARM_DEFS.update({
     "pp_control_FL": _make_arm(
-        "PP field-only, physics loss on", kind="PGT2", use_lab=False),
+        "PP field-only, physics loss on", kind="PP", use_lab=False),
     "pp_control_PL": _make_arm(
-        "PP lab-pretrain, physics loss on", kind="PGT2", pre=True),
+        "PP lab-pretrain, physics loss on", kind="PP", pre=True),
     "pp_control_FL_noPL": _make_arm(
-        "PP field-only, physics loss off", kind="PGT2/noPL", use_lab=False),
+        "PP field-only, physics loss off", kind="PP/noPL", use_lab=False),
     "pp_control_PL_noPL": _make_arm(
-        "PP lab-pretrain, physics loss off", kind="PGT2/noPL", pre=True),
+        "PP lab-pretrain, physics loss off", kind="PP/noPL", pre=True),
 })
 PP_ARM = "PP lab-pretrain, physics loss on"
 
@@ -57,7 +57,7 @@ def run_pp_controlled():
     for split in SPLITS:
         for d in DATASETS_TO_RUN:
             lab, X, meta = load_lab_and_field(d)
-            run_ev_pgt(
+            run_ev_transformer(
                 d=d, X=X, meta=meta, lab=lab,
                 arm_keys=["pp_control_FL_noPL", "pp_control_FL",
                           "pp_control_PL_noPL", "pp_control_PL"],
@@ -94,7 +94,7 @@ def run_complete_2x2():
         for d in DATASETS_TO_RUN:
             lab, X, meta = load_lab_and_field(d)
             path = str(OUT / f"ablation2x2_ds{d}_s{split}.pkl")
-            run_ev_pgt(
+            run_ev_transformer(
                 d=d, X=X, meta=meta, lab=lab,
                 arm_keys=["A0", "B0", "C0", "D0"],
                 ks=(1, "all"), split_seed=split, epochs=20, path=path,
@@ -130,7 +130,7 @@ def run_leakage_test():
         for d in DATASETS_TO_RUN:
             lab, X, meta = load_lab_and_field(d)
             path = str(OUT / f"leakage_ds{d}_s{split}.pkl")
-            run_ev_pgt(
+            run_ev_transformer(
                 d=d, X=X, meta=meta, lab=lab,
                 arm_keys=["r", "pt", "LF_r", "LF_pt"],
                 ks=(1, 3, 10, 30, "all"), split_seed=split, epochs=20,
@@ -177,7 +177,7 @@ def run_exhaustive_k1(arm_keys=("nr", "r", "pt"), stem="exhaustive_k1"):
             pick_k = _enumerating_pick_k
             try:
                 path = str(OUT / f"{stem}_ds{d}_s{split}.pkl")
-                run_ev_pgt(
+                run_ev_transformer(
                     d=d, X=X, meta=meta, lab=lab,
                     arm_keys=list(arm_keys), ks=(1,), split_seed=split,
                     epochs=20, path=path, bs=512, patience=5,
@@ -376,7 +376,7 @@ def run_strict_single_vehicle(epochs=20, patience=5, repeats=3, arm_keys=("nr", 
 
 
 # =============================================================================
-# ANALYSIS OF SAVED run_ev_pgt FILES: no retraining
+# ANALYSIS OF SAVED run_ev_transformer FILES: no retraining
 # Produces per-run, per-vehicle, paired, and diagnostic outputs.
 # =============================================================================
 def analyze_saved_files(paths):
@@ -432,9 +432,9 @@ def analyze_saved_files(paths):
 
     paired_frames = []
     comparisons = [
-        ("PGT field-only + rho", "PGT field-only, no rho"),
-        ("PGT lab-pretrain, fine-tune on field", "PGT field-only + rho"),
-        ("PGT lab-pretrain, fine-tune on field", "PGT field-only, no rho"),
+        ("Proposed method field-only + rho", "Proposed method field-only, no rho"),
+        ("Proposed method lab-pretrain, fine-tune on field", "Proposed method field-only + rho"),
+        ("Proposed method lab-pretrain, fine-tune on field", "Proposed method field-only, no rho"),
     ]
     keys = ["source", "dataset", "split", "k", "run", "test_vehicle"]
     for arm_a, arm_b in comparisons:
@@ -458,7 +458,7 @@ def analyze_saved_files(paths):
     return per_run, per_vehicle, sessions
 
 
-def make_diagnostic_figure(path, arm="PGT lab-pretrain, fine-tune on field", k="all"):
+def make_diagnostic_figure(path, arm="Proposed method lab-pretrain, fine-tune on field", k="all"):
     state = pickle.load(open(path, "rb"))
     c = state["common"]
     valid = c["ib"] & np.isfinite(c["rho_te"])
@@ -487,7 +487,7 @@ def make_diagnostic_figure(path, arm="PGT lab-pretrain, fine-tune on field", k="
         f = frame[frame.test_vehicle == vehicle].sort_values("segment")
         x = np.arange(len(f))
         axes[0, col].plot(x, f.reference_soh, "k.-", label="Field reference")
-        axes[0, col].plot(x, f.predicted_soh, ".-", label="PGT estimate")
+        axes[0, col].plot(x, f.predicted_soh, ".-", label="Proposed method estimate")
         outside = (f.reference_soh < train_lo) | (f.reference_soh > train_hi)
         if outside.any():
             axes[0, col].scatter(
@@ -566,7 +566,7 @@ def run_requested(which):
         run_strict_single_vehicle(repeats=SEEDS_PER_VEHICLE)
     elif which == "analysis":
         original = [
-            str(Path(os.environ.get("OUT_DIR", "./outputs")) / f"evpgt_ds{d}_s{s}{suffix}.pkl")
+            str(Path(os.environ.get("OUT_DIR", "./outputs")) / f"ev_transformer_ds{d}_s{s}{suffix}.pkl")
             for s in SPLITS for d in DATASETS_TO_RUN
             for suffix in ("", "_nr_r_pt")
         ]

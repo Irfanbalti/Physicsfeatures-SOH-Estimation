@@ -5,10 +5,10 @@ Commands are run from the repository root. Training commands produce local resul
 | Paper artifact or analysis | Training command | Analysis / figure command | Principal local outputs |
 |---|---|---|---|
 | Input-token ablation table (`tab:ablation`) | `python run_experiments.py input-ablation` | `python run_experiments.py input-ablation-report` | `ablation_inputs_summary.csv`, `ablation_rmse_mae.csv` |
-| Base PGT-Net 2x2 table (`tab:controlled_base`) | `python run_experiments.py 2x2` | `python run_experiments.py analyze-robustness` | `ablation2x2_ds*_s*.pkl`, `per_run_metrics.csv` |
+| Base physics-guided transformer 2x2 table (`tab:controlled_base`) | `python run_experiments.py 2x2` | `python run_experiments.py analyze-robustness` | `ablation2x2_ds*_s*.pkl`, `per_run_metrics.csv` |
 | Controlled PP table (`tab:controlled_pp`) | `python run_experiments.py pp-controlled` | `python run_experiments.py analyze-robustness` | `pp_controlled_ds*_s*.pkl`, `per_run_metrics.csv` |
 | Main nr/r/pt table (`tab:main`) | original `main` run | `python run_experiments.py result-tables` | `main_results_rmse_mae.csv` |
-| Literature comparison table (`tab:comparison`) | `python run_experiments.py literature-baselines` | `python run_experiments.py literature-baselines-report`; `python run_experiments.py fig-external` | `evpgt_r4_ds*_s*.pkl`, `evpgt_r4_summary.csv`, `fig4_external_comparison_*.png` |
+| Literature comparison table (`tab:comparison`) | `python run_experiments.py literature-baselines` | `python run_experiments.py literature-baselines-report`; `python run_experiments.py fig-external` | `ev_transformer_r4_ds*_s*.pkl`, `ev_transformer_r4_summary.csv`, `fig4_external_comparison_*.png` |
 | Exhaustive PP k=1 table (`tab:exhaustive_k1`) | `python run_experiments.py pp-exhaustive` | `python run_experiments.py analyze-pp-exhaustive` | `pp_exhaustive_summary.csv`, `pp_exhaustive_vehicle_metrics.csv`, `pp_exhaustive_selection_seed_variability.csv` |
 | Strict PP k=1 table (`tab:strict_k1`) | `python run_experiments.py pp-strict` | `python run_experiments.py analyze-pp-strict` | `pp_strict_summary.csv`, `pp_strict_paired_summary.csv` |
 | Diagnostic-case table (`tab:diagnostic`) | `python run_experiments.py pp-controlled` | `python run_experiments.py diagnostics` | Selected IDs/MAEs printed; diagnostic PNGs |
@@ -55,7 +55,7 @@ python run_experiments.py literature-baselines-report
 
 The source is the complete Session 149 R4 implementation recovered from executed IPython history, followed by its final fast-GPR definition. Historical result-deletion and automatic-restart statements are not included.
 
-For the original three-arm table, the notebook's alternate `_nr_r_pt` result naming is also recognized by the saved-result readers. Keep the original result files together under `OUT_DIR`; do not rename arms or alter stored predictions.
+For the original three-arm table, the notebook's alternate `_nr_r_pt` result naming is also recognized by the saved-result readers. Keep the original result files together under `OUT_DIR`; do not alter stored predictions. Readers accept earlier `ev*` prefixes and normalize earlier arm labels in memory, so no result-file migration is needed.
 
 ## Output directories
 
@@ -63,4 +63,4 @@ For the original three-arm table, the notebook's alternate `_nr_r_pt` result nam
 - `ANALYSIS_DIR`: controlled, exhaustive, strict, stratified, timing, and diagnostic outputs.
 - `FIG_DIR`: original separate-panel paper figures.
 
-Table labels and figure captions follow `PGT-Net_paper_updated.tex`; use those labels as the authoritative mapping if the manuscript is reordered.
+Table labels and figure captions follow the current manuscript; use those labels as the authoritative mapping if the manuscript is reordered.

@@ -47,10 +47,10 @@ DN = {1: "D1", 2: "D2"}
 
 # ---------------- arms (exact names jo training files mein hain) ----------------
 MEAN = "mean predictor"
-NR = "PGT field-only, no rho"
-R = "PGT field-only + rho"
-PT = "PGT lab-pretrain, fine-tune on field"
-PP = "PGT-PINN lab-pretrain, fine-tune on field"
+NR = "Proposed method field-only, no rho"
+R = "Proposed method field-only + rho"
+PT = "Proposed method lab-pretrain, fine-tune on field"
+PP = "physics-regularized transformer lab-pretrain, fine-tune on field"
 GCNN = "GCNN field-only (Lu 2024)"
 GPR = "GPR (Li 2020)"
 LAW = "lab law + 1 number"
@@ -108,7 +108,7 @@ def save_legend(base):
     print("saved", base + "_legend.png")
 
 # ================================================================
-# result files (evpgt_*.pkl) dhoondna + load karna
+# result files (ev_transformer_*.pkl) dhoondna + load karna
 # ================================================================
 def _find_result_files(ext):
     roots = [r for r in (OUT_DIR, OUT_DIR_ABL, os.environ.get("OUT_DIR", "./outputs")) if os.path.isdir(r)]
@@ -125,11 +125,12 @@ def _find_result_files(ext):
         except OSError:
             return False
         return True
-    for r in roots:                                    # recursive scan
-        for p in glob.glob(os.path.join(r, "**", "evpgt_*." + ext), recursive=True):
-            if p not in seen and ok(p):
-                seen.add(p); out.append(p)
-    for p in glob.glob("evpgt_*." + ext) + glob.glob("/root/evpgt_*." + ext):   # cwd + /root top-level
+    for r in roots:                                    # recursive scan; prefix-neutral for older local states
+        for pattern in ("ev*.",):
+            for p in glob.glob(os.path.join(r, "**", pattern + ext), recursive=True):
+                if p not in seen and ok(p):
+                    seen.add(p); out.append(p)
+    for p in glob.glob("ev*." + ext):
         if p not in seen and ok(p):
             seen.add(p); out.append(p)
     return sorted(out)
@@ -205,7 +206,8 @@ def _collect():
             SESS.setdefault((d, s), sess)
             for (k, sub), u in st["units"].items():
                 kk = str(k)
-                for arm, P in u["P"].items():
+                for saved_arm, P in u["P"].items():
+                    arm = canonical_method_name(saved_arm)
                     key = (arm, kk, sub)
                     if key in seen:
                         continue
@@ -218,7 +220,7 @@ def _collect():
                                      rmse=100 * float(np.sqrt(np.mean(err ** 2))),
                                      mae=100 * float(np.mean(np.abs(err))),
                                      snip=100 * float(np.sqrt(np.mean((P - sess["y"]) ** 2))),
-                                     secs=float(u.get("secs", {}).get(arm, np.nan))))
+                                     secs=float(u.get("secs", {}).get(saved_arm, np.nan))))
                     PS[(d, s, kk, int(sub), arm)] = (p_s[us].astype(np.float32),
                                                      sess["y_s"][us].astype(np.float32),
                                                      sess["car_s"][us])
@@ -242,7 +244,7 @@ def _collect():
 
 
 def _csv_rows(RUNS_list):
-    """GCNN / GPR jaise external results evpgt_*.csv se (fuzzy column names)."""
+    """GCNN / GPR jaise external results ev_transformer_*.csv se (fuzzy column names)."""
     found = 0
     for p in _find_result_files("csv"):
         try:
@@ -303,7 +305,7 @@ def _csv_rows(RUNS_list):
 
 RUNS, PS, SESS = _collect()
 if len(RUNS) == 0:
-    print("!! koi evpgt_*.pkl result file nahi mili -- result wale panels (fig1 h,i / fig2-6) nahi ban sakte.")
+    print("!! koi ev_transformer_*.pkl result file nahi mili -- result wale panels (fig1 h,i / fig2-6) nahi ban sakte.")
     print("   Search locations:", OUT_DIR, ",", OUT_DIR_ABL, ", analysis directory, cwd")
 else:
     _tmp = []
@@ -467,7 +469,7 @@ def cloud_points(d, k, arm):
 
 def _need_runs():
     if not len(RUNS):
-        raise SystemExit("koi result data nahi (evpgt pkl nahi mili) -- sirf Section 2 wale figures ban sakte hain.")
+        raise SystemExit("koi result data nahi (ev_transformer pkl nahi mili) -- sirf Section 2 wale figures ban sakte hain.")
 
 
 # ================================================================
@@ -1008,7 +1010,7 @@ def draw_pipeline(ax):
     box(ax, 0.3, 0.7, 4.2, 1.6, "field fleets\nD1 and D2", "#E3EDF7", fs=7.5)
     DTv(ax, 0.7, 4.7, 1.0, 0.7, color=DCOL[0]); DTv(ax, 0.7, 1.1, 1.0, 0.7, color=DCOL[1])
     box(ax, 5.6, 2.5, 4.6, 1.6, "charging snippets\nsame tokenization\n(21 tokens)", "#F3EAF5", fs=7.5)
-    box(ax, 11.4, 2.5, 4.0, 1.6, "PGT-Net\ntransformer encoder", "#EFE7F5", fs=7.5)
+    box(ax, 11.4, 2.5, 4.0, 1.6, "Proposed method\ntransformer encoder", "#EFE7F5", fs=7.5)
     box(ax, 16.3, 2.5, 3.4, 1.6, "SOH head\nmean + log-variance", "#F7E9D7", fs=7.5)
     arrow(ax, 4.5, 5.1, 5.6, 3.9)
     arrow(ax, 4.5, 1.5, 5.6, 2.7)

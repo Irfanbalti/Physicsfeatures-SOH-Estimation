@@ -2,7 +2,7 @@
 
 # =============================================================================
 # PP PRIMARY TRANSFER EXPERIMENTS
-# Same PGT2 architecture and physics loss; only pretraining differs.
+# Same PP architecture and physics loss; only pretraining differs.
 # =============================================================================
 
 PP_PRIMARY_KEYS = [
@@ -47,7 +47,7 @@ def run_pp_exhaustive_k1():
             )
 
             try:
-                state = run_ev_pgt(
+                state = run_ev_transformer(
                     d=d,
                     X=X,
                     meta=meta,
@@ -508,12 +508,12 @@ def _PP_ARM(name, kind, pre=False):
 ARM_DEFS.update({
     "pp_control_FL": _PP_ARM(
         "PP field-only, physics loss on",
-        kind="PGT2",
+        kind="PP",
         pre=False,
     ),
     "pp_control_PL": _PP_ARM(
         "PP lab-pretrain, physics loss on",
-        kind="PGT2",
+        kind="PP",
         pre=True,
     ),
 })

@@ -5,15 +5,15 @@ implementation is retained. No result deletion or automatic training is
 performed on import.
 """
 
-# ===== EVPGT_r4.py : 2 MORE literature methods (2020-2025, non-Nature) under the IDENTICAL protocol of the main comparison =====
+# ===== literature_baselines.py : 2 MORE literature methods (2020-2025, non-Nature) under the IDENTICAL protocol of the main comparison =====
 #   1) Lu et al. 2024 (eTransportation, "Towards real-world SOH estimation: Part 2") : GCNN = gated CNN over the 128-step charging snippet.
 #      arms: "GCNN field-only (Lu 2024)" and "GCNN lab-pretrain, fine-tune on field (Lu 2024)"  (their FT-GCNN: pre-train on the source, fine-tune all weights, lr 3e-4)
 #   2) Li et al. 2020 (Energy, GPR on partial-IC health features) : Gaussian process regression on the SAME 13 scalar features
 #      (8 pack + 5 physics incl. rho) that every method receives here -- arm "GPR (Li 2020)" (GPR has no pre-training concept -> field-only).
-# Same data prep as run_ev_pgt (same split seeds, same Q_ref, same healthy curve / rho / s_lab, same vehicle subsets per (k, sub),
+# Same data prep as run_ev_transformer (same split seeds, same Q_ref, same healthy curve / rho / s_lab, same vehicle subsets per (k, sub),
 # same training budget: MSE on the standardised label, Adam wd 1e-5, ReduceLROnPlateau(0.5, patience 3), early stopping patience 5
-# on the validation RMSE, <= 20 epochs, batch 512 (128 below 30 000 rows), grad clip 1.0).  Resumable pkl: evpgt_r4_ds<d>_s<s>.pkl
-# RUN ONLY AFTER the main EVPGT.py file has been run in this kernel.  For a quick test run "QUICK = True" in a cell first.
+# on the validation RMSE, <= 20 epochs, batch 512 (128 below 30 000 rows), grad clip 1.0).  Resumable pkl: ev_transformer_r4_ds<d>_s<s>.pkl
+# RUN ONLY AFTER the main ev_transformer.py file has been run in this kernel.  For a quick test run "QUICK = True" in a cell first.
 import os, time, pickle, copy
 import numpy as np, pandas as pd, torch, torch.nn as nn, torch.nn.functional as F
 from sklearn.gaussian_process import GaussianProcessRegressor
@@ -34,7 +34,7 @@ def _sc13(d, idx):
 # ------------------------------------------------------------------ Lu et al. 2024: gated CNN ------------------------------------------------------------------
 class GCNNNet(nn.Module):
     """Gated CNN of Lu et al. 2024: conv blocks with gated activations tanh(a) * sigmoid(b) over the 128-step snippet,
-    global mean pooling over time, plus the 13 scalar features through a small MLP.  Width ~76.5k params (PGT-Net: 73 922)."""
+    global mean pooling over time, plus the 13 scalar features through a small MLP.  Width ~76.5k params (physics-guided transformer: 73 922)."""
     def __init__(self, n_ch=7, n_sc=13, H=48):
         super().__init__()
         self.inp = nn.Conv1d(n_ch, H, 5, padding=2)
@@ -160,7 +160,7 @@ def train_gpr(TRs, VAs, tes, seed):
     return P, V
 
 
-# ------------------------------------------------------------------ world: EXACTLY the data preparation of run_ev_pgt ------------------------------------------------------------------
+# ------------------------------------------------------------------ world: EXACTLY the data preparation of run_ev_transformer ------------------------------------------------------------------
 def build_world_r4(d, X, meta, lab, split_seed, stride=1, n_lab=100000, lab_dom=(1,)):
     sp = make_splits_all({d: meta}, seed=split_seed, drop_anomaly=False)
     Xs, metas = {d: X}, {d: meta}
@@ -194,7 +194,7 @@ def build_world_r4(d, X, meta, lab, split_seed, stride=1, n_lab=100000, lab_dom=
     return W0, common
 
 
-# ------------------------------------------------------------------ resumable runner (same layout as run_ev_pgt) ------------------------------------------------------------------
+# ------------------------------------------------------------------ resumable runner (same layout as run_ev_transformer) ------------------------------------------------------------------
 def run_r4(d, X, meta, lab, ks, split_seed, epochs, path, bs=512, patience=5, seed0=42, val_off=100, stride=1, n_lab=100000, lab_dom=(1,)):
     state = pickle.load(open(path, "rb")) if os.path.exists(path) else None
     if state is not None and state["meta"].get("complete") and set(ks) <= set(state["meta"]["ks"]):
@@ -272,27 +272,34 @@ def evaluate_state4(state):
         for name, P in u["P"].items():
             P = P.astype(np.float64)
             _, p_s = _sess_mean(codes, n, ib, P)
-            rows.append(dict(k=k, run=sub, arm=name,
+            rows.append(dict(k=k, run=sub, arm=canonical_method_name(name),
                              snip=100 * float(np.sqrt(np.mean((P - y) ** 2))), sess=100 * float(np.sqrt(np.mean((p_s[use] - y_s[use]) ** 2))),
                              snip_mae=100 * float(np.mean(np.abs(P - y))), sess_mae=100 * float(np.mean(np.abs(p_s[use] - y_s[use])))))
     return pd.DataFrame(rows), dict(n_sessions=int(use.sum()))
 
 
 def report_r4():
-    """Combined table over all available result files: the main comparison (evpgt_ds*_s*.pkl), the r3 methods (evpgt_r3_*.pkl), this file (evpgt_r4_*.pkl)."""
+    """Combined table over all available result files: the main comparison (ev_transformer_ds*_s*.pkl), the r3 methods (ev_transformer_r3_*.pkl), this file (ev_transformer_r4_*.pkl)."""
     KS_ORDER = (1, 3, 10, 30, "all")
     frames = []
     suf_alt = "" if SUF else "_mil"
+    import glob
+
+    def state_paths(path):
+        if os.path.exists(path):
+            return [path]
+        pattern = os.path.basename(path).replace("ev_transformer_", "ev*_")
+        return sorted(glob.glob(os.path.join(os.path.dirname(path), pattern)))
     for d in DATASETS:
         for s in (100, 103):
             q = '_quick' if QUICK else ''
-            cand = [f"{OUT_DIR}/evpgt_ds{d}_s{s}{SUF}{q}.pkl", f"{OUT_DIR}/evpgt_ds{d}_s{s}_nr_r_pt{q}.pkl", f"{OUT_DIR}/evpgt_ds{d}_s{s}{suf_alt}{q}.pkl"]
+            cand = [f"{OUT_DIR}/ev_transformer_ds{d}_s{s}{SUF}{q}.pkl", f"{OUT_DIR}/ev_transformer_ds{d}_s{s}_nr_r_pt{q}.pkl", f"{OUT_DIR}/ev_transformer_ds{d}_s{s}{suf_alt}{q}.pkl"]
             p_main = next((p for p in cand if os.path.exists(p)), cand[0])
             for tag, p in (("main", p_main),
-                           ("r3", f"{OUT_DIR}/evpgt_r3_ds{d}_s{s}{q}.pkl"),
-                           ("r4", f"{OUT_DIR}/evpgt_r4_ds{d}_s{s}{q}.pkl")):
-                if os.path.exists(p):
-                    st = pickle.load(open(p, "rb"))
+                           ("r3", f"{OUT_DIR}/ev_transformer_r3_ds{d}_s{s}{q}.pkl"),
+                           ("r4", f"{OUT_DIR}/ev_transformer_r4_ds{d}_s{s}{q}.pkl")):
+                for path in state_paths(p):
+                    st = pickle.load(open(path, "rb"))
                     if st["units"]:
                         df, _ = evaluate_state4(st)
                         df["dataset"], df["split"], df["src"] = d, s, tag
@@ -300,7 +307,7 @@ def report_r4():
     if not frames:
         print("no result files found yet"); return
     alldf = pd.concat(frames, ignore_index=True)
-    alldf.to_csv(f"{OUT_DIR}/evpgt_r4_summary.csv", index=False)
+    alldf.to_csv(f"{OUT_DIR}/ev_transformer_r4_summary.csv", index=False)
     pref = [nm for nm in list(R4_METHODS) + list(R3_METHODS) if nm in set(alldf.arm)]
     rest = [a for a in dict.fromkeys(alldf.arm) if a not in pref and a != "mean predictor"] + (["mean predictor"] if (alldf.arm == "mean predictor").any() else [])
     order = pref + rest
@@ -321,7 +328,7 @@ def report_r4():
                     v = aa[aa.k == k][col].dropna()
                     cells.append(f"{v.mean():9.3f}" if len(v) else "        -")
                 print(a.ljust(46) + "".join(x.rjust(10) for x in cells))
-    print(f"\nper-run table written to {OUT_DIR}/evpgt_r4_summary.csv", flush=True)
+    print(f"\nper-run table written to {OUT_DIR}/ev_transformer_r4_summary.csv", flush=True)
 
 
 def main_r4():
@@ -334,7 +341,7 @@ def main_r4():
         for d in DATASETS:
             X, meta = load_ev(EV_DIR, d)
             print(f"\n################ r4 | ds{d} | split {s} | methods {list(R4_METHODS)} | budgets {list(ks)} ################", flush=True)
-            path = f"{OUT_DIR}/evpgt_r4_ds{d}_s{s}{'_quick' if QUICK else ''}.pkl"
+            path = f"{OUT_DIR}/ev_transformer_r4_ds{d}_s{s}{'_quick' if QUICK else ''}.pkl"
             t0 = time.time()
             run_r4(d, X, meta, lab_, ks, s, (1 if QUICK else 20), path)
             print(f"r4 ds{d} split {s} finished in {(time.time() - t0) / 3600:.2f} h  ->  {path}", flush=True)

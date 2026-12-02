@@ -1,4 +1,4 @@
-"""Command-line entry point for the PGT-Net/PP reproduction workflow.
+"""Command-line entry point for the physics-guided transformer/PP reproduction workflow.
 
 The original implementation was notebook-based and its functions share global
 helpers. The runner preserves those numerical implementations in one namespace
@@ -21,10 +21,10 @@ DATA_PREPARATION_JOBS = {
     "prepare-lab-cache": "Recovered Tongji snippet construction and compressed NPZ serialization",
 }
 TRAINING_JOBS = {
-    "main": "Original PGT-Net/PP benchmark and mean predictor",
+    "main": "Original physics-guided transformer/PP benchmark and mean predictor",
     "literature-baselines": "Recovered GCNN field/pretrain and final fast-GPR experiments",
     "input-ablation": "Remove waveform, physics, or pack token groups",
-    "2x2": "Base PGT-Net physics x pretraining factorial ablation",
+    "2x2": "Base physics-guided transformer physics x pretraining factorial ablation",
     "input-removal": "Remove current/SOC/charge-linked inputs",
     "exhaustive-base": "Exhaustive base-model one-vehicle selection",
     "strict-base": "Strict base-model one-vehicle supervision",
@@ -67,7 +67,7 @@ def execute(namespace: dict, filename: str) -> None:
 
 
 def load_namespace() -> dict:
-    namespace = runpy.run_path(str(SRC / "pgt_net.py"), run_name="pgt_net")
+    namespace = runpy.run_path(str(SRC / "physics_guided_transformer.py"), run_name="physics_guided_transformer")
     execute(namespace, "controlled_ablations.py")
     execute(namespace, "pp_model.py")
     execute(namespace, "restricted_supervision.py")

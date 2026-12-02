@@ -11,15 +11,15 @@ def report_result_tables():
     import os, pickle
     import numpy as np, pandas as pd
 
-    FULL = "PGT field-only + rho"
-    MAIN_ORDER = [("PGT field-only, no rho",                   "nr (no lab knowledge)"),
+    FULL = "Proposed method field-only + rho"
+    MAIN_ORDER = [("Proposed method field-only, no rho",                   "nr (no lab knowledge)"),
                   (FULL,                                       "r (rho)"),
-                  ("PGT lab-pretrain, fine-tune on field",     "pt (pretrain)")]
-    ABL_ORDER = [(FULL,                                "Full PGT (all inputs)"),
-                 ("PGT field-only, no rho",            "No rho token"),
-                 ("PGT field-only, no physics tokens", "No physics tokens"),
-                 ("PGT field-only, no pack tokens",    "No pack tokens"),
-                 ("PGT field-only, no waveform tokens","No waveform tokens")]
+                  ("Proposed method lab-pretrain, fine-tune on field",     "pt (pretrain)")]
+    ABL_ORDER = [(FULL,                                "Full Proposed method (all inputs)"),
+                 ("Proposed method field-only, no rho",            "No rho token"),
+                 ("Proposed method field-only, no physics tokens", "No physics tokens"),
+                 ("Proposed method field-only, no pack tokens",    "No pack tokens"),
+                 ("Proposed method field-only, no waveform tokens","No waveform tokens")]
 
 
     def evaluate_state2(state):
@@ -37,8 +37,8 @@ def report_result_tables():
                 P = P.astype(np.float64)
                 nv, p_s = _sess_mean(codes, n, ib, P)
                 use = nv >= MIN_SEG_EV
-                vals[(k, sub, name)] = (100 * float(np.mean(np.abs(p_s[use] - y_s[use]))),
-                                        100 * float(np.mean(np.abs(P - y))))
+                vals[(k, sub, canonical_method_name(name))] = (100 * float(np.mean(np.abs(p_s[use] - y_s[use]))),
+                                                               100 * float(np.mean(np.abs(P - y))))
         df["sess_mae"] = [vals.get((k, r, a), (np.nan, np.nan))[0] for k, r, a in zip(df.k, df.run, df.arm)]
         df["snip_mae"] = [vals.get((k, r, a), (np.nan, np.nan))[1] for k, r, a in zip(df.k, df.run, df.arm)]
         return df, info
@@ -49,12 +49,17 @@ def report_result_tables():
         for d in datasets:
             for s in splits:
                 for p, keep in pairs_fn(d, s):
-                    if not os.path.exists(p):
+                    import glob
+                    paths = [p] if os.path.exists(p) else sorted(glob.glob(
+                        os.path.join(os.path.dirname(p), os.path.basename(p).replace("ev_transformer_", "ev*_"))
+                    ))
+                    if not paths:
                         print(f"  [missing] {p}"); continue
-                    df_, _ = evaluate_state2(pickle.load(open(p, "rb")))
-                    df_ = df_[df_.arm.isin(keep)].copy()
-                    df_["ds"], df_["split"] = d, s
-                    frames.append(df_)
+                    for path in paths:
+                        df_, _ = evaluate_state2(pickle.load(open(path, "rb")))
+                        df_ = df_[df_.arm.isin(keep)].copy()
+                        df_["ds"], df_["split"] = d, s
+                        frames.append(df_)
         if not frames:
             return None
         combined = pd.concat(frames, ignore_index=True)
@@ -97,17 +102,17 @@ def report_result_tables():
 
     print("########## MAIN RESULTS (transfer arms) ##########")
     df_main = _load_frames(lambda d, s: [
-        (f"{OUT_DIR_ABL}/evpgt_ds{d}_s{s}.pkl", {n for n, _ in MAIN_ORDER}),
-        (f"{OUT_DIR_ABL}/evpgt_ds{d}_s{s}_nr_r_pt.pkl", {n for n, _ in MAIN_ORDER}),
+        (f"{OUT_DIR_ABL}/ev_transformer_ds{d}_s{s}.pkl", {n for n, _ in MAIN_ORDER}),
+        (f"{OUT_DIR_ABL}/ev_transformer_ds{d}_s{s}_nr_r_pt.pkl", {n for n, _ in MAIN_ORDER}),
     ])
     if df_main is not None:
         out_main = _print_rmse_mae(df_main, MAIN_ORDER, "main_results_rmse_mae.csv")
 
     print("\n\n########## INPUT-COMPONENT ABLATION ##########")
     df_abl = _load_frames(lambda d, s: [
-        (f"{OUT_DIR_ABL}/evpgt_ds{d}_s{s}.pkl", {FULL, "PGT field-only, no rho"}),
-        (f"{OUT_DIR_ABL}/evpgt_ds{d}_s{s}_nr_r_pt.pkl", {FULL, "PGT field-only, no rho"}),
-        (f"{OUT_DIR_ABL}/evpgt_ds{d}_s{s}_ablation_inputs.pkl", {n for n, _ in ABL_ORDER[2:]}),
+        (f"{OUT_DIR_ABL}/ev_transformer_ds{d}_s{s}.pkl", {FULL, "Proposed method field-only, no rho"}),
+        (f"{OUT_DIR_ABL}/ev_transformer_ds{d}_s{s}_nr_r_pt.pkl", {FULL, "Proposed method field-only, no rho"}),
+        (f"{OUT_DIR_ABL}/ev_transformer_ds{d}_s{s}_ablation_inputs.pkl", {n for n, _ in ABL_ORDER[2:]}),
     ])
     if df_abl is not None:
         out_abl = _print_rmse_mae(df_abl, ABL_ORDER, "ablation_rmse_mae.csv")
