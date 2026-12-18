@@ -1,8 +1,7 @@
 """Command-line entry point for the physics-guided transformer/PP reproduction workflow.
 
-The original implementation was notebook-based and its functions share global
-helpers. The runner preserves those numerical implementations in one namespace
-while exposing explicit jobs. Importing this file never starts training.
+The underlying modules share global helper definitions in a single namespace
+while exposing explicit CLI jobs. Importing this file never starts training.
 """
 from __future__ import annotations
 
@@ -17,46 +16,46 @@ SRC = ROOT / "src"
 sys.path.insert(0, str(SRC))
 
 DATA_PREPARATION_JOBS = {
-    "prepare-field-cache": "Recovered raw EVBattery-to-NPY/CSV cache conversion",
-    "prepare-lab-cache": "Recovered Tongji snippet construction and compressed NPZ serialization",
+    "prepare-field-cache": "Raw EVBattery-to-NPY/CSV cache conversion",
+    "prepare-lab-cache": "Tongji snippet construction and compressed NPZ serialization",
 }
 TRAINING_JOBS = {
-    "main": "Original physics-guided transformer/PP benchmark and mean predictor",
-    "literature-baselines": "Recovered GCNN field/pretrain and final fast-GPR experiments",
-    "input-ablation": "Remove waveform, physics, or pack token groups",
-    "2x2": "Base physics-guided transformer physics x pretraining factorial ablation",
-    "input-removal": "Remove current/SOC/charge-linked inputs",
-    "exhaustive-base": "Exhaustive base-model one-vehicle selection",
-    "strict-base": "Strict base-model one-vehicle supervision",
-    "pp-controlled": "Controlled PP pretraining x physics-loss comparison",
-    "pp-exhaustive": "Exhaustive PP one-vehicle selection",
-    "pp-strict": "Strict PP one-vehicle supervision",
-    "pp-timing": "PP inference/training timing benchmark",
+    "main": "Main physics-guided transformer/PP benchmark and mean predictor",
+    "literature-baselines": "Reimplemented GCNN (field/pretrain) and GPR baseline experiments",
+    "input-ablation": "Remove waveform, physics, or pack token groups (Table 8)",
+    "2x2": "Base physics-guided transformer physics x pretraining ablation (Table 9)",
+    "input-removal": "Remove current/SOC/charge-linked inputs (Section 4.6)",
+    "exhaustive-base": "Optional: exhaustive base-model one-vehicle selection",
+    "strict-base": "Optional: strict base-model one-vehicle supervision",
+    "pp-controlled": "Controlled PP pretraining x physics-loss comparison (Table A.4)",
+    "pp-exhaustive": "Exhaustive PP one-vehicle selection (Tables 11a, 12)",
+    "pp-strict": "Strict PP one-vehicle supervision (Tables 11b, 12)",
+    "pp-timing": "PP inference/training timing benchmark (Section 4.6)",
 }
 ANALYSIS_JOBS = {
-    "report": "Report saved original benchmark states",
+    "report": "Report saved main benchmark states",
     "literature-baselines-report": "Report saved GCNN/GPR and available benchmark states",
     "input-ablation-report": "Report saved token-group ablations",
     "result-tables": "Write main and input-ablation RMSE/MAE CSV files",
     "analyze-robustness": "Analyze controlled and input-removal states",
-    "summarize-strict-base": "Summarize strict base-model runs",
+    "summarize-strict-base": "Optional: summarize strict base-model runs",
     "analyze-pp-exhaustive": "Write exhaustive PP run/vehicle/session summaries",
     "analyze-pp-strict": "Write strict PP run/session/paired summaries",
     "analyze-stratified": "Write SOC/current/temperature-stratified summaries",
-    "analyze-history": "Write verified selected-vehicle coverage fields",
+    "analyze-history": "Write verified selected-vehicle coverage fields (Table A.8)",
 }
 FIGURE_JOBS = {
-    "fig-tokens": "Recovered figB_token_construction separate panels",
-    "fig-distributions": "figC_distributions and figD_physics_features",
-    "fig-schematics": "Pipeline, architecture, and batch schematics",
-    "fig-motivation": "fig1_data_motivation",
-    "fig-ablation": "fig5_ablation_physics",
-    "fig-main": "fig2_main_results",
-    "fig-quality": "fig3_prediction_quality",
-    "fig-external": "fig4_external_comparison (requires GCNN/GPR results)",
-    "fig-mae": "fig6_mae_supplementary and table checks",
-    "fig-trajectory": "fig7_trajectory supplementary panels",
-    "diagnostics": "Corrected Split 1/Split 2 PP diagnostic panels",
+    "fig-tokens": "Optional: figB_token_construction separate panels",
+    "fig-distributions": "Fig. 1 (figC_distributions) and Fig. 2 (figD_physics_features)",
+    "fig-schematics": "Fig. 3 (fig_pipeline), Fig. 4 (fig_architecture), and batch schematic",
+    "fig-motivation": "Fig. 5 (fig1_data_motivation)",
+    "fig-ablation": "Fig. 6 (fig5_ablation_physics)",
+    "fig-main": "Fig. 7 (fig2_main_results)",
+    "fig-quality": "Fig. S1 (fig3_prediction_quality)",
+    "fig-external": "Fig. S2 (fig4_external_comparison; requires GCNN/GPR results)",
+    "fig-mae": "Fig. S3 (fig6_mae_supplementary) and table checks",
+    "fig-trajectory": "Optional: fig7_trajectory supplementary panels",
+    "diagnostics": "Fig. 8 (Split 1) and Fig. S4 (Split 2) PP diagnostic panels",
     "paper-checks": "Print values derived from saved states; no figures",
 }
 

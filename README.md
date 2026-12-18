@@ -1,56 +1,85 @@
-# Physics-Guided Laboratory-to-Field Transfer Learning for EV Battery-Pack SOH Estimation
+# Physics-Guided Laboratory-to-Field Transfer for Electric Vehicle Battery Pack State-of-Health Estimation with Limited Labeled Vehicles
 
-Reproduction source for **“Physics-Guided Laboratory-to-Field Transfer Learning for Electric Vehicle Battery Pack State-of-Health Estimation Under Sparse Vehicle Labels.”**
+Reproduction code for the manuscript:
+
+> **Irfan Hussain, Xiaoyuan Zhang\*, Saba Batool, Jingjie Zhao, Xiang Li, and Sawadogo Ahmed.**  
+> *Physics-Guided Laboratory-to-Field Transfer for Electric Vehicle Battery Pack State-of-Health Estimation with Limited Labeled Vehicles.*  
+> School of Electrical Engineering, Henan University of Technology, Zhengzhou, China.  
+> Manuscript prepared for submission to *Energy* (Elsevier).
 
 Public repository: <https://github.com/Irfanbalti/Physicsfeatures-SOH-Estimation>
 
-The repository consolidates the supplied physics-guided transformer/PP training code, controlled experiments, restricted-supervision analyses, operating-condition analysis, and separate-panel paper figures. It does not contain altered predictions, embedded paper metrics, trained weights, or raw datasets.
+## Overview
 
-## Source recovery status
+This repository provides the data-preparation pipeline, physics-guided transformer models, reimplemented literature baselines (`GCNN` and `GPR`), ablation studies, restricted-supervision protocols, operating-condition stratification, and plotting utilities used in the manuscript. It does not redistribute raw datasets, trained model weights, cached arrays, or saved prediction files.
 
-The raw EVBattery cache builder, the exact Tongji NPZ serialization loop, and the final separate-panel Fig. B generator were recovered from executed IPython history and are included. Personal paths, historical automatic execution, diagnostic-only blocks, and file-deletion statements were removed. The numerical preprocessing and plotting functions were not replaced with newly inferred methodology.
+### Model Arms
 
-All available paper-related components are exposed through the commands below. See [EXPERIMENTS.md](EXPERIMENTS.md) for the artifact-to-command map. Raw records, generated caches, result states, and trained models remain external local files.
+- **Base BiLSTM backbone (21 tokens, 73,922 parameters):**
+  - `nr`: Field-only without laboratory reference feature $\rho$ (masked in training and testing).
+  - `r`: Field-only with laboratory-derived slope ratio $\rho$.
+  - `pt`: Two-stage transfer (6 fixed epochs of laboratory pre-training with field-only tokens masked, followed by end-to-end field fine-tuning; no joint source–target optimization or domain-alignment loss).
+- **Joint-snippet time-transformer backbone (15 tokens, 75,782 parameters, physics-correlation regularizer $\lambda_{\mathrm{phys}} = 0.03$):**
+  - `pp`: Field-only with $\rho$ and batch-level Pearson correlation regularization.
+  - `pp_pt`: Laboratory pre-training followed by field fine-tuning with $\rho$ and physics-correlation regularization.
+- **Reimplemented baselines (shared vehicle splits, budgets, validation, and session filtering):**
+  - `GCNN`: Gated 1D convolutional network (76,513 parameters; Lu et al., 2024, *eTransportation* 22, 100361). Field-only results are reported in Table 10; a zero-padded pre-trained variant is also included.
+  - `GPR`: Gaussian process regression over the 13 standardized scalar features using an isotropic constant-scaled RBF plus white-noise kernel, capped at 5,000 seeded snippets per run (Li et al., 2020, *Energy* 190, 116467).
+- **Training objective and session aggregation:** Networks are trained with a heteroscedastic Gaussian negative log-likelihood (NLL) loss in standardized SOH space. Session-level predictions are computed by ordinary equal-weight averaging over valid in-band snippets ($3.75 \le \bar v < 4.10$ V with finite positive $\rho_n$), retaining sessions with at least 3 valid snippets.
 
-## Repository layout
+All paper artifacts and exact CLI commands are mapped in [EXPERIMENTS.md](EXPERIMENTS.md).
+
+## Repository Layout
 
 ```text
 .
-├── run_experiments.py
-├── requirements.txt
-├── config.example.sh
-├── data/README.md
-├── EXPERIMENTS.md
+├── LICENSE                         # MIT License (code only)
+├── README.md                       # Project overview and usage instructions
+├── EXPERIMENTS.md                  # Manuscript table/figure-to-command map
+├── requirements.txt                # Python package dependencies
+├── config.example.sh               # Example environment configuration
+├── run_experiments.py              # Command-line entry point for all jobs
+├── data/
+│   └── README.md                   # Local cache schema documentation
 └── src/
-    ├── prepare_data.py            # Recovered raw EVBattery and Tongji cache generation
-    ├── physics_guided_transformer.py # Cached-data pipeline, models, training, evaluation
-    ├── literature_baselines.py    # Recovered GCNN/GPR training and evaluation
-    ├── input_ablation.py          # Waveform/physics/pack token-group ablation
-    ├── controlled_ablations.py    # Base 2x2, PP controlled arms, input removal
-    ├── pp_model.py                # PP compatibility implementation
-    ├── restricted_supervision.py  # Exhaustive and strict one-vehicle protocols
-    ├── result_tables.py           # Saved-state RMSE/MAE tables
-    ├── analysis_outputs.py        # Restricted-supervision and stratified CSV outputs
-    ├── paper_figures.py           # Panel/legend utilities and result loading
-    ├── figure_jobs.py             # Original paper figure jobs
-    └── diagnostics.py             # Corrected PP trajectories and signed errors
+    ├── prepare_data.py             # Raw EVBattery and TJU cache generation
+    ├── physics_guided_transformer.py # Data pipeline, base models, training, evaluation
+    ├── literature_baselines.py     # Reimplemented GCNN and GPR baselines
+    ├── input_ablation.py           # Waveform, physics, and pack token-group ablation
+    ├── controlled_ablations.py     # Base 2x2 factorial ablation, PP controlled arms, input removal
+    ├── pp_model.py                 # Joint-snippet time-transformer (pp / pp_pt) module
+    ├── restricted_supervision.py   # Exhaustive and strict single-vehicle (k=1) protocols
+    ├── result_tables.py            # Saved-state RMSE/MAE table export
+    ├── analysis_outputs.py         # Restricted-supervision, coverage, and stratified CSV outputs
+    ├── paper_figures.py            # Shared panel/legend utilities and result loaders
+    ├── figure_jobs.py              # Manuscript and supplementary figure generators
+    └── diagnostics.py              # Diagnostic vehicle trajectories and signed-error panels
 ```
 
-The source files share one runtime namespace because the original numerical implementation was notebook-based. `run_experiments.py` preserves those dependencies without executing training on import. New runs use `ev_transformer_*` artifact names. Saved-result readers also accept previously generated local `ev*` states and normalize earlier arm labels, so existing predictions do not need to be retrained or migrated.
+The source modules share a single runtime namespace managed by `run_experiments.py`, which exposes explicit CLI jobs without triggering training on import. New runs write `ev_transformer_*` result files; saved-result readers remain compatible with earlier local `ev*` prefixes and arm labels.
 
-## Installation
+## Environment and Installation
 
-Python 3.10+ is recommended.
+Python 3.10+ is recommended. Experiments reported in the manuscript were executed in PyTorch on a single 24-GB NVIDIA GeForce RTX 4090 GPU. CPU execution is sufficient for saved-result analysis and plotting.
 
 ```bash
 python -m pip install -r requirements.txt
 ```
 
-Use a CUDA-enabled PyTorch installation for training. Saved-result analysis and plotting can run on CPU.
+Install a CUDA-enabled build of PyTorch matching your system driver for GPU training.
 
-## Local data configuration
+## Public Datasets and Local Configuration
 
-Raw data and caches are not redistributed. Place the original caches as follows:
+Raw datasets and processed caches are not included in this repository. Please obtain both public datasets directly from their original sources and comply with their respective licenses:
+
+- **Field fleets (D1 and D2) — EVBattery dataset:** H. He et al., *EVBattery: A large-scale electric vehicle dataset for battery health and capacity estimation*, arXiv:2201.12358 (2022), <https://doi.org/10.48550/arXiv.2201.12358> (CC BY-NC-SA license).
+  - Used subsets after filtering capacity labels outside 28.28–46.23 Ah (48 invalid snippet records removed on D1; 27 on D2):
+    - **D1:** 100 eligible labeled vehicles, 349,693 valid labeled snippets (~25 months), 70 / 15 / 15 train / val / test split ($Q_{\mathrm{ref},d}$: 43.50 Ah Split 1, 43.57 Ah Split 2).
+    - **D2:** 83 eligible labeled vehicles, 203,180 valid labeled snippets (~8 months), 58 / 12 / 13 train / val / test split ($Q_{\mathrm{ref},d}$: 44.59 Ah Split 1, 44.87 Ah Split 2).
+- **Laboratory source cells — TJU dataset:** J. Zhu et al., *Data-driven capacity estimation of commercial lithium-ion batteries from voltage relaxation*, *Nature Communications* 13, 2261 (2022), <https://doi.org/10.1038/s41467-022-29837-w>.
+  - All reported runs use the **NCM subset** (3.5 Ah nominal capacity; 6 random 128-sample windows per valid cycle resampled at 10 s; fixed sample of 100,000 snippets from 55 cells with deterministic holdout $c \bmod 10 = 0$: 49 pre-training cells / 86,341 snippets and 6 held-out cells / 13,659 snippets).
+
+Place generated caches under `data/` using the following layout:
 
 ```text
 data/
@@ -62,7 +91,7 @@ data/
 └── tju_snippets.npz
 ```
 
-Or configure their locations:
+Alternatively, configure custom paths via environment variables (see `config.example.sh`):
 
 ```bash
 export EV_DIR=/path/to/ev_cache
@@ -72,114 +101,123 @@ export ANALYSIS_DIR=/path/to/results/analysis_outputs
 export FIG_DIR=/path/to/results/figs_paper
 ```
 
-The cache schema is documented in [data/README.md](data/README.md). Result `.pkl` files must remain local and are excluded by `.gitignore`.
+The cache schema is documented in [data/README.md](data/README.md). Local result `.pkl` files and caches are excluded by `.gitignore`.
 
-## Recovered raw-data preparation
+## Data Preparation
 
-After downloading and extracting the public datasets, generate the original local caches:
+After downloading and extracting both public datasets, build the local caches:
 
 ```bash
-RAW_EV_DIR=/path/to/Tsinghua_EV_Datasets EV_DIR=/path/to/ev_cache python run_experiments.py prepare-field-cache
-TJU_DIR=/path/to/TJU_datasets LAB_NPZ=/path/to/tju_snippets.npz python run_experiments.py prepare-lab-cache
+RAW_EV_DIR=/path/to/EVBattery EV_DIR=./data/ev_cache RAW_DATASETS=1,2 python run_experiments.py prepare-field-cache
+TJU_DIR=/path/to/TJU_datasets LAB_NPZ=./data/tju_snippets.npz python run_experiments.py prepare-lab-cache
 ```
 
-The recovered field command processes datasets 1, 2, and 3 with `stride=1`; the paper experiments use datasets 1 and 2. Keep `CACHE_STRIDE=1` for exact full-cache reproduction. `RAW_DATASETS` and `CACHE_WORKERS` are optional execution controls. The laboratory loop processes all three Tongji subsets with six snippets per cycle and writes a compressed NPZ; model loaders select the NCM domain used in the paper.
+Keep `CACHE_STRIDE=1` for full-cache reproduction. `RAW_DATASETS` defaults to `1,2` to match fleets D1 and D2 in the manuscript (`1,2,3` is supported if also caching the optional third subset); `CACHE_WORKERS` optionally controls worker processes. The laboratory cache script processes the three Tongji domains (6 snippets/cycle) into a compressed NPZ; model loaders automatically select the NCM subset used in the paper.
 
-## Quick syntax/model check
+## Quick Verification
+
+Verify syntax and available CLI jobs without training:
 
 ```bash
 python -m compileall -q src run_experiments.py
 python run_experiments.py list-jobs
 ```
 
-A one-epoch training smoke test, after caches are available:
+Optional 1-epoch smoke test after local caches are prepared (pipeline check only; does not reproduce reported metrics):
 
 ```bash
 QUICK=1 DATASETS=1 SPLITS=100 ARMS=r KS=all python run_experiments.py main
 ```
 
-`QUICK=1` is only a pipeline check; it does not reproduce a paper result.
+## Running the Experiments
 
-## Original benchmark
+### Main Five-Arm Benchmark (Tables 10, A.6; Fig. 7; Figs. S1, S3)
 
 ```bash
 DATASETS=1,2 SPLITS=100,103 ARMS=nr,r,pt,pp,pp_pt KS=1,3,10,30,all LAW=1 python run_experiments.py main
-```
-
-The internal experimental IDs `100` and `103` correspond to **Split 1** and **Split 2** in the paper. The main runner resumes completed units in its local result files; use a new `OUT_DIR` for an independent fresh run.
-
-```bash
 python run_experiments.py report
 python run_experiments.py result-tables
 ```
 
-### Recovered GCNN/GPR baselines
+Internal split IDs `100` and `103` correspond to **Split 1** and **Split 2** in the manuscript, with training budgets `k` in `{1, 3, 10, 30, all}` (15, 10, 5, 3, and 3 repeats per split, respectively). Completed jobs are resumed from `OUT_DIR`; point `OUT_DIR` to an empty directory for a fresh run.
 
-The original executed implementation was recovered from IPython history. It includes field-only and laboratory-pretrained GCNN, the final fast-GPR configuration, identical vehicle budgets and splits, resumable result states, and session RMSE/MAE reporting.
+### Reimplemented Baselines: GCNN and GPR (Tables 10, A.5, A.6; Fig. S2)
 
 ```bash
 python run_experiments.py literature-baselines
 python run_experiments.py literature-baselines-report
 ```
 
-A one-epoch smoke test is available through `QUICK=1`. Importing the module neither deletes previous results nor starts training. The recovered final GPR settings are `GPR_MAX=5000` and the isotropic RBF kernel defined in `train_gpr`.
+Includes field-only and laboratory-pre-trained GCNN alongside GPR (`GPR_MAX=5000`, isotropic constant-scaled RBF + white-noise kernel) on identical splits, budgets, and session filtering. Supports `QUICK=1` for a 1-epoch check.
 
-## Controlled and restricted-supervision experiments
+### Ablations, Restricted Supervision, and Timing
 
-Run each GPU job separately:
+Run GPU jobs separately:
 
 ```bash
-python run_experiments.py input-ablation
-python run_experiments.py 2x2
-python run_experiments.py input-removal
-python run_experiments.py exhaustive-base
-python run_experiments.py strict-base
-python run_experiments.py pp-controlled
-python run_experiments.py pp-exhaustive
-python run_experiments.py pp-strict
-python run_experiments.py pp-timing
+python run_experiments.py input-ablation      # Table 8
+python run_experiments.py 2x2                 # Table 9 (base 2x2 factorial ablation)
+python run_experiments.py input-removal       # Section 4.6 input-reliance analysis
+python run_experiments.py pp-controlled       # Table A.4, diagnostics, stratification
+python run_experiments.py pp-exhaustive       # Tables 11(a), 12 (exhaustive standard k=1)
+python run_experiments.py pp-strict           # Tables 11(b), 12 (strict single-vehicle k=1)
+python run_experiments.py pp-timing           # Section 4.6 timing benchmark
 ```
 
-Generate the associated saved-result outputs:
+Generate analysis CSV outputs from saved states:
 
 ```bash
 python run_experiments.py input-ablation-report
 python run_experiments.py analyze-robustness
-python run_experiments.py summarize-strict-base
 python run_experiments.py analyze-pp-exhaustive
 python run_experiments.py analyze-pp-strict
 python run_experiments.py analyze-stratified
 python run_experiments.py analyze-history
 ```
 
-`analyze-history` intentionally reports only verified counts, capacity/SOH ranges, vehicle-specific reference capacity, and strict train/validation session counts. It does not report the invalid calendar-duration calculation found in an earlier notebook cell.
+`analyze-history` exports verified per-vehicle session counts, SOH ranges, vehicle-specific reference capacities, and strict 80%/20% session split counts (Table A.8). Additional optional base-backbone `k=1` jobs (`exhaustive-base`, `strict-base`, `summarize-strict-base`) are available in `run_experiments.py` for exploratory checks and are not included as main manuscript tables.
 
-## Paper figures
+## Reproducing Paper Figures
 
-After the required result states exist:
+After required result states exist in `OUT_DIR` and `ANALYSIS_DIR`:
 
 ```bash
-python run_experiments.py fig-tokens
-python run_experiments.py fig-distributions
-python run_experiments.py fig-schematics
-python run_experiments.py fig-motivation
-python run_experiments.py fig-ablation
-python run_experiments.py fig-main
-python run_experiments.py fig-quality
-python run_experiments.py fig-external
-python run_experiments.py fig-mae
-python run_experiments.py diagnostics
+python run_experiments.py fig-distributions   # Fig. 1 (figC) & Fig. 2 (figD)
+python run_experiments.py fig-schematics      # Fig. 3 (pipeline) & Fig. 4 (architecture)
+python run_experiments.py fig-motivation      # Fig. 5 (field signals & rho correlation)
+python run_experiments.py fig-ablation        # Fig. 6 (ablations & lab-law baseline)
+python run_experiments.py fig-main            # Fig. 7 (five-arm benchmark)
+python run_experiments.py diagnostics         # Fig. 8 (Split 1) & Fig. S4 (Split 2)
+python run_experiments.py fig-quality         # Fig. S1 (prediction quality, r arm)
+python run_experiments.py fig-external        # Fig. S2 (external baselines; needs GCNN/GPR)
+python run_experiments.py fig-mae             # Fig. S3 (supplementary MAE & error plots)
 ```
 
-Each panel is written as a separate PNG, with one shared legend strip per figure. `diagnostics` reads saved PP states and performs no retraining or prediction modification. Each vehicle uses its own retained-session horizontal range; comparable panels within a fleet share vertical limits.
+Each panel is exported as an individual PNG alongside a shared legend strip. `diagnostics` reads saved `pp_pt` states without retraining or modifying predictions. Optional utility commands (`fig-tokens`, `fig-trajectory`, `paper-checks`) are also registered in `run_experiments.py`.
 
-`fig-external` requires the GCNN/GPR result states produced by `literature-baselines`. `figures` runs the available figure jobs sequentially; individual commands are preferable when only a subset of results is available.
+## Evaluation Conventions
 
-## Evaluation conventions
+- Train, validation, and test splits are strictly disjoint by vehicle ID (`seed 100` = Split 1, `seed 103` = Split 2).
+- Session RMSE, MAE, and vehicle-macro MAE are reported in SOH percentage points.
+- Standard low-budget runs fix $Q_{\mathrm{ref},d}$ on the full training-vehicle partition and use separate proportionally scaled labeled validation vehicles for early stopping.
+- Strict single-vehicle (`k=1`) runs compute $Q_{\mathrm{ref},d}$, model fitting (80%), and early stopping (20%) solely from the selected vehicle's own sessions.
+- Input-removal experiments quantify reliance on removed current/SOC/charge-linked signals; they do not by themselves prove or exclude target leakage.
+- All reported field metrics quantify agreement with BMS-derived session-capacity reference labels rather than independent laboratory pack-capacity tests.
 
-- Train, validation, and test partitions are vehicle-disjoint.
-- Session RMSE and MAE are in SOH percentage points.
-- Standard runs use the full training partition for reference-capacity scaling and separate labeled validation vehicles.
-- Strict one-vehicle runs use only the selected vehicle for reference scaling, fitting, and early stopping, with disjoint sessions for fitting and validation.
-- Input removal measures reliance on removed measurements; it does not independently prove label leakage.
-- Field metrics quantify agreement with BMS-derived reference labels, not error against independent capacity tests.
+## Citation
+
+If you use this code in your research, please cite our manuscript (update venue/volume/DOI details upon publication):
+
+```bibtex
+@article{hussain2026physicsguided,
+  title   = {Physics-Guided Laboratory-to-Field Transfer for Electric Vehicle Battery Pack State-of-Health Estimation with Limited Labeled Vehicles},
+  author  = {Hussain, Irfan and Zhang, Xiaoyuan and Batool, Saba and Zhao, Jingjie and Li, Xiang and Ahmed, Sawadogo},
+  journal = {Energy},
+  year    = {2026},
+  note    = {Manuscript prepared for submission}
+}
+```
+
+## License
+
+The source code in this repository is released under the [MIT License](LICENSE). This license applies strictly to the repository code and does **not** cover the third-party EVBattery (CC BY-NC-SA) or TJU datasets, which remain governed by their original terms.
